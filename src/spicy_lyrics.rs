@@ -16,6 +16,19 @@ use crate::lyrics::{Credit, Line, Lyrics, Person, Word};
 
 const API: &str = "https://api.spicylyrics.org/v1/lyrics";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
+/// The longest the API's terms let an answer be kept. A day short of it,
+/// so a file is never read on the day it runs out.
+const MAX_CACHE_AGE: Duration = Duration::from_secs(29 * 24 * 60 * 60);
+
+/// Whether the file at `path` was written over `age` ago. A missing file is
+/// not old.
+fn older_than(path: &Path, age: Duration) -> bool {
+    std::fs::metadata(path)
+        .and_then(|metadata| metadata.modified())
+        .ok()
+        .and_then(|modified| modified.elapsed().ok())
+        .is_some_and(|elapsed| elapsed > age)
+}
 
 /// The key to ask with: the setting when it holds one, else the
 /// environment's.
@@ -42,6 +55,11 @@ pub async fn fetch(
 ) -> Option<Lyrics> {
     let id = uri.strip_prefix("spotify:track:")?;
     let path = cache_dir.join(format!("spicy-v1-{id}.json"));
+    // The API's terms: nothing it sent may be kept past 30 days, so an
+    // older answer is thrown away and asked for again.
+    if older_than(&path, MAX_CACHE_AGE) {
+        let _ = std::fs::remove_file(&path);
+    }
     if let Some(cached) = crate::lyrics::cached(&path) {
         return cached;
     }
