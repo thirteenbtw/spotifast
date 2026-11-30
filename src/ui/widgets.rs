@@ -3070,9 +3070,18 @@ fn shelf_cards(ui: &mut Ui, id: &str, add_contents: impl FnOnce(&mut Ui)) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = CARD_GAP / 2.0;
             add_contents(ui);
-        });
+        })
+        .response
+        .rect
     });
-    let rect = output.inner_rect;
+    // The scroll area reaches down to the end of the page, so the row is
+    // the scroll area's width and the cards' own height: hovering a shelf
+    // further down must not count as hovering this one.
+    let cards = output.inner;
+    let rect = Rect::from_min_max(
+        pos2(output.inner_rect.left(), cards.top()),
+        pos2(output.inner_rect.right(), cards.bottom()),
+    );
     let offset = output.state.offset.x;
     let max = (output.content_size.x - rect.width()).max(0.0);
     ctx.data_mut(|data| data.insert_temp(last_id, offset));
