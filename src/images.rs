@@ -880,7 +880,8 @@ fn art_buckets(decoded: &image::DynamicImage) -> Option<Vec<(u64, [u8; 3])>> {
 }
 
 /// Blur applied to the full-window lyrics backdrop.
-const LYRICS_BLUR: f32 = 9.0;
+/// Heavy enough that the cover turns into soft fields of its colours.
+const LYRICS_BLUR: f32 = 18.0;
 
 /// Blur applied to a library thumbnail standing in for a cover.
 ///

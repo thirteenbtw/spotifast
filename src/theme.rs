@@ -491,6 +491,7 @@ fastframe_icons::icons! {
         ListVideo => "list-video",
         Loader => "loader-circle",
         Lock => lucide "lock",
+        MessageSquareText => "message-square-text",
         LogOut => lucide "log-out",
         Mic => lucide "mic",
         Minus => lucide "minus",

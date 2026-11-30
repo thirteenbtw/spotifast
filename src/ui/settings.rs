@@ -1348,8 +1348,11 @@ fn show_column(app: &mut App, ui: &mut egui::Ui) {
             ),
         ),
     ];
+    // This build offers no player bar visualizer, so neither it nor the
+    // rows that only tune it (click to cycle, frame rate) show.
+    let _ = visualizers;
     for index in [8, 9, 10] {
-        appearance_rows[index].available &= visualizers;
+        appearance_rows[index].available = false;
     }
     let spicy = "Spicy Lyrics".to_string();
     let spicy_rows = [

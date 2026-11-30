@@ -213,6 +213,11 @@ pub fn open_spotify_url(uri: &str) -> Option<String> {
 /// out. macOS template images use only the alpha channel and paint the
 /// shape themselves, black in a light menu bar and white in a dark one.
 pub fn tray_template_rgba(size: usize) -> Vec<u8> {
+    // With a local icon the tray's one-colour shape is cut from it too, its
+    // dark parts (the Spotify mark's bars) punched out of the green disc.
+    #[cfg(local_app_icon)]
+    let mut rgba = app_icon_rgba(size);
+    #[cfg(not(local_app_icon))]
     let mut rgba = mark_rgba(size, false);
     for pixel in rgba.as_chunks_mut::<4>().0 {
         // The triangle is the dark colour; make it a hole instead.

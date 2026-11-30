@@ -53,6 +53,10 @@ pub struct Line {
     /// when the source has them. Empty for line-synced and plain lyrics.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<Word>,
+    /// Background vocals sung over the line, timed as sung, drawn smaller
+    /// beneath it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub background: Vec<Word>,
     /// A second singer's line, drawn against the other edge.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub opposite: bool,

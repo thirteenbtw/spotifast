@@ -1,6 +1,7 @@
 //! The full screen "now playing" look: a large cover that shows its controls
-//! while the pointer is over it, the song's progress beneath it, the title
-//! and artists, and a small pill in the corner for the lyrics and the queue.
+//! while the pointer is over it, the song's progress and volume beneath it,
+//! the title and artists, and a small pill in the corner for the lyrics and
+//! the queue.
 //!
 //! Everything here paints at fixed rects inside the column it is given, so
 //! controls that come and go never move anything else.
@@ -15,9 +16,9 @@ use crate::theme::{self, Icon};
 
 use super::widgets;
 
-/// What the column holds below the cover: the progress row, the title and
-/// the artists, with the gaps between them.
-pub(super) const CAPTION_HEIGHT: f32 = 150.0;
+/// What the column holds below the cover: the progress row, the volume row,
+/// the title and the artists, with the gaps between them.
+pub(super) const CAPTION_HEIGHT: f32 = 190.0;
 /// How long the cover's controls take to fade in or out.
 const FADE_SECONDS: f32 = 0.18;
 /// How long the pointer may rest before the corner controls and the cursor
@@ -65,8 +66,13 @@ fn lyrics_hidden_id() -> egui::Id {
     egui::Id::new("fullscreen-lyrics-hidden")
 }
 
-/// The cover filling the top of `column` with the progress, title and
-/// artists beneath, all centred on it.
+fn toggle_lyrics(ctx: &egui::Context) {
+    let hidden = lyrics_hidden(ctx);
+    ctx.data_mut(|data| data.insert_temp(lyrics_hidden_id(), !hidden));
+}
+
+/// The cover filling the top of `column` with the progress, the volume, the
+/// title and the artists beneath, all centred on it.
 pub(super) fn cover(app: &mut App, ui: &mut egui::Ui, column: Rect) {
     let Some(now) = app.now_playing() else {
         return;
@@ -79,7 +85,7 @@ pub(super) fn cover(app: &mut App, ui: &mut egui::Ui, column: Rect) {
             offset: [0, 18],
             blur: 48,
             spread: 0,
-            color: Color32::from_black_alpha(140),
+            color: Color32::from_black_alpha(120),
         }
         .as_shape(cover, radius),
     );
@@ -93,9 +99,11 @@ pub(super) fn cover(app: &mut App, ui: &mut egui::Ui, column: Rect) {
         radius,
     );
     cover_controls(app, ui, cover, &now);
-    let progress_y = cover.bottom() + 40.0;
+    let progress_y = cover.bottom() + 38.0;
     progress(app, ui, cover, progress_y, &now);
-    let words = Rect::from_min_max(pos2(column.left(), progress_y + 28.0), column.max);
+    let volume_y = progress_y + 30.0;
+    volume(app, ui, cover, volume_y, &now);
+    let words = Rect::from_min_max(pos2(column.left(), volume_y + 26.0), column.max);
     let mut text = ui.new_child(
         UiBuilder::new()
             .max_rect(words)
@@ -121,6 +129,9 @@ pub(super) fn cover(app: &mut App, ui: &mut egui::Ui, column: Rect) {
 }
 
 /// A white icon the size of `size`, centred at `centre`, that answers clicks.
+/// It is always there for the keyboard and screen readers; `fade` is only
+/// how much of it shows.
+#[allow(clippy::too_many_arguments)]
 fn glyph_button(
     ui: &egui::Ui,
     id: egui::Id,
@@ -132,12 +143,14 @@ fn glyph_button(
     tooltip: &str,
 ) -> egui::Response {
     let hit = Rect::from_center_size(centre, Vec2::splat(size + 14.0));
-    let response = ui
-        .interact(hit, id, Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    let mut response = ui.interact(hit, id, Sense::click());
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), tooltip)
     });
+    if fade <= 0.0 {
+        return response;
+    }
+    response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     let grow = if response.hovered() { 1.08 } else { 1.0 };
     let shown = size * grow;
     icon.image(color.gamma_multiply(fade), shown)
@@ -149,80 +162,62 @@ fn glyph_button(
     }
 }
 
-/// The cover's controls, faded in while the pointer is over it: a pill of
-/// view buttons at the top, the like heart in the middle, the volume up the
-/// right edge and the transport along the bottom.
+/// The cover's controls, faded in while the pointer is over it: a pill with
+/// the lyrics switch and Close at the top, the like heart in the middle and
+/// the transport along the bottom.
 fn cover_controls(app: &mut App, ui: &mut egui::Ui, cover: Rect, now: &crate::app::NowPlaying) {
     let ctx = ui.ctx().clone();
     let id = egui::Id::new("fullscreen-cover-controls");
     // By position: a button's tooltip over the cover must not hide them.
-    let hovered = ctx.pointer_hover_pos().is_some_and(|pointer| cover.contains(pointer))
-        || ctx.dragged_id().is_some_and(|dragged| dragged == id.with("volume"));
+    let hovered = ctx
+        .pointer_hover_pos()
+        .is_some_and(|pointer| cover.contains(pointer));
     let fade = ctx.animate_bool_with_time(id, hovered, crate::motion::seconds(&ctx, FADE_SECONDS));
-    if fade <= 0.0 {
-        return;
-    }
     let side = cover.width();
     let painter = ui.painter().with_clip_rect(cover);
-    painter.rect_filled(
-        cover,
-        CornerRadius::same(10),
-        Color32::from_black_alpha((120.0 * fade) as u8),
-    );
+    if fade > 0.0 {
+        painter.rect_filled(
+            cover,
+            CornerRadius::same(10),
+            Color32::from_black_alpha((95.0 * fade) as u8),
+        );
+    }
     let white = Color32::WHITE;
     let quiet = Color32::from_white_alpha(150);
     let locale = app.locale;
 
-    // The view buttons, in a frosted pill near the top.
+    // The lyrics switch and Close near the top, each on its own frosted
+    // disc; the lyrics disc is brighter while the words show.
     let pill_y = cover.top() + side * 0.12;
     let icon = (side * 0.045).clamp(16.0, 22.0);
-    let step = icon * 2.6;
-    let buttons = 3.0;
-    let pill = Rect::from_center_size(
-        pos2(cover.center().x, pill_y),
-        vec2(step * buttons + icon, icon * 2.4),
-    );
-    painter.rect_filled(
-        pill,
-        CornerRadius::same((pill.height() / 2.0) as u8),
-        Color32::from_white_alpha((34.0 * fade) as u8),
-    );
-    let first = pill.center().x - step * (buttons - 1.0) / 2.0;
+    let step = icon * 3.0;
     let hidden = lyrics_hidden(&ctx);
+    let lyrics_at = pos2(cover.center().x - step / 2.0, pill_y);
+    let close_at = pos2(cover.center().x + step / 2.0, pill_y);
+    if fade > 0.0 {
+        let disc = |alpha: f32| Color32::from_white_alpha((alpha * fade) as u8);
+        painter.circle_filled(lyrics_at, icon * 1.15, disc(if hidden { 34.0 } else { 80.0 }));
+        painter.circle_filled(close_at, icon * 1.15, disc(34.0));
+    }
     if glyph_button(
         ui,
         id.with("lyrics"),
-        Icon::Mic,
-        pos2(first, pill_y),
+        Icon::MessageSquareText,
+        lyrics_at,
         icon,
-        if hidden { quiet } else { white },
+        white,
         fade,
         &gettext(locale, if hidden { "Show lyrics" } else { "Hide lyrics" }),
     )
     .clicked()
     {
-        ctx.data_mut(|data| data.insert_temp(lyrics_hidden_id(), !hidden));
-    }
-    if glyph_button(
-        ui,
-        id.with("settings"),
-        Icon::Settings,
-        pos2(first + step, pill_y),
-        icon,
-        white,
-        fade,
-        &gettext(locale, "Settings"),
-    )
-    .clicked()
-    {
-        app.actions.push(Action::SetLyricsFullscreen(false));
-        app.actions.push(Action::Open(crate::model::Page::Settings));
+        toggle_lyrics(&ctx);
     }
     if glyph_button(
         ui,
         id.with("close"),
         Icon::X,
-        pos2(first + step * 2.0, pill_y),
+        close_at,
         icon,
         white,
         fade,
@@ -236,14 +231,14 @@ fn cover_controls(app: &mut App, ui: &mut egui::Ui, cover: Rect, now: &crate::ap
     // The like heart, large in the middle.
     if !now.is_episode {
         let saved = app.is_saved(&now.uri).unwrap_or(false);
-        let heart = (side * 0.3).clamp(64.0, 180.0);
+        let heart = (side * 0.32).clamp(64.0, 200.0);
         if glyph_button(
             ui,
             id.with("heart"),
             if saved { Icon::HeartFilled } else { Icon::Heart },
             pos2(cover.center().x, cover.center().y - side * 0.03),
             heart,
-            white,
+            Color32::from_white_alpha(235),
             fade,
             &gettext(
                 locale,
@@ -258,58 +253,6 @@ fn cover_controls(app: &mut App, ui: &mut egui::Ui, cover: Rect, now: &crate::ap
         {
             app.actions.push(Action::ToggleSaved(now.uri.clone()));
         }
-    }
-
-    // The volume, a rounded bar up the right edge filled from the bottom.
-    if now.can_set_volume && !app.soloist_waiting() {
-        let bar = Rect::from_min_max(
-            pos2(cover.right() - side * 0.07 - 12.0, cover.top() + side * 0.33),
-            pos2(cover.right() - side * 0.07 + 12.0, cover.top() + side * 0.66),
-        );
-        let response = ui.interact(bar, id.with("volume"), Sense::click_and_drag());
-        let shown = match app.volume_preview {
-            Some(fraction) => fraction,
-            None => f32::from(now.volume_percent) / 100.0,
-        };
-        let pointer = response
-            .interact_pointer_pos()
-            .map(|pos| ((bar.bottom() - pos.y) / bar.height()).clamp(0.0, 1.0));
-        if (response.dragged() || response.is_pointer_button_down_on())
-            && let Some(value) = pointer
-        {
-            app.volume_preview = Some(value);
-            app.actions
-                .push(Action::PreviewVolume((value * 100.0).round() as u8));
-        }
-        if (response.drag_stopped() || response.clicked())
-            && let Some(value) = pointer.or(app.volume_preview)
-        {
-            app.volume_preview = None;
-            app.actions.push(Action::SetVolume((value * 100.0).round() as u8));
-        }
-        let rounding = CornerRadius::same(12);
-        painter.rect_filled(bar, rounding, Color32::from_white_alpha((50.0 * fade) as u8));
-        let filled = Rect::from_min_max(
-            pos2(bar.left(), bar.bottom() - bar.height() * shown),
-            bar.max,
-        );
-        painter.rect_filled(filled, rounding, white.gamma_multiply(fade));
-        let volume_icon = match (shown * 100.0).round() as u8 {
-            0 => Icon::VolumeX,
-            1..=33 => Icon::Volume,
-            34..=66 => Icon::Volume1,
-            _ => Icon::Volume2,
-        };
-        let small = 14.0;
-        volume_icon
-            .image(Color32::from_gray(40).gamma_multiply(fade), small)
-            .paint_at(
-                ui,
-                Rect::from_center_size(
-                    pos2(bar.center().x, bar.bottom() - small),
-                    Vec2::splat(small),
-                ),
-            );
     }
 
     // The transport, along the bottom.
@@ -400,53 +343,77 @@ fn cover_controls(app: &mut App, ui: &mut egui::Ui, cover: Rect, now: &crate::ap
     }
 }
 
-/// The elapsed time, a thick rounded bar to seek with, and the length, in a
-/// row as wide as the cover centred at `y`.
-fn progress(app: &mut App, ui: &mut egui::Ui, cover: Rect, y: f32, now: &crate::app::NowPlaying) {
-    let duration = now.duration_ms;
-    let times = 64.0;
-    let bar = Rect::from_min_max(
-        pos2(cover.left() + times, y - 4.0),
-        pos2(cover.right() - times, y + 4.0),
-    );
-    let hit = bar.expand2(vec2(0.0, 8.0));
+/// A thin rounded bar to drag along: its track, its fill to `fraction`, and
+/// the value the pointer chose while it is pressed or released on it.
+fn thin_bar(
+    ui: &egui::Ui,
+    id: egui::Id,
+    bar: Rect,
+    fraction: f32,
+) -> (Option<f32>, Option<f32>) {
+    let hit = bar.expand2(vec2(0.0, 9.0));
     let response = ui
-        .interact(hit, egui::Id::new("fullscreen-seek"), Sense::click_and_drag())
+        .interact(hit, id, Sense::click_and_drag())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     let pointer = response
         .interact_pointer_pos()
         .map(|pos| ((pos.x - bar.left()) / bar.width()).clamp(0.0, 1.0));
-    if (response.dragged() || response.is_pointer_button_down_on())
-        && let Some(value) = pointer
-    {
-        app.seek_preview = Some(value);
+    let dragging = (response.dragged() || response.is_pointer_button_down_on())
+        .then_some(pointer)
+        .flatten();
+    let released = (response.drag_stopped() || response.clicked())
+        .then_some(pointer)
+        .flatten();
+    let painter = ui.painter();
+    let rounding = CornerRadius::same((bar.height() / 2.0).ceil() as u8);
+    painter.rect_filled(bar, rounding, Color32::from_white_alpha(70));
+    let shown = dragging.unwrap_or(fraction);
+    painter.rect_filled(
+        Rect::from_min_max(bar.min, pos2(bar.left() + bar.width() * shown, bar.bottom())),
+        rounding,
+        Color32::WHITE,
+    );
+    if response.hovered() || dragging.is_some() {
+        painter.circle_filled(
+            pos2(bar.left() + bar.width() * shown, bar.center().y),
+            6.0,
+            Color32::WHITE,
+        );
     }
-    if (response.drag_stopped() || response.clicked())
-        && let Some(value) = pointer.or(app.seek_preview)
-    {
-        app.seek_preview = None;
-        if duration > 0 {
-            app.actions.push(Action::Seek((value * duration as f32) as u32));
-        }
-    }
+    (dragging, released)
+}
+
+/// The elapsed time, a thin bar to seek with, and the length, in a row as
+/// wide as the cover centred at `y`.
+fn progress(app: &mut App, ui: &mut egui::Ui, cover: Rect, y: f32, now: &crate::app::NowPlaying) {
+    let duration = now.duration_ms;
+    let times = 64.0;
+    let bar = Rect::from_min_max(
+        pos2(cover.left() + times, y - 5.0),
+        pos2(cover.right() - times, y + 5.0),
+    );
     let fraction = match app.seek_preview {
         Some(value) => value,
         None if duration > 0 => (now.position_ms as f32 / duration as f32).clamp(0.0, 1.0),
         None => 0.0,
     };
+    let (dragging, released) = thin_bar(ui, egui::Id::new("fullscreen-seek"), bar, fraction);
+    if let Some(value) = dragging {
+        app.seek_preview = Some(value);
+    }
+    if let Some(value) = released {
+        app.seek_preview = None;
+        if duration > 0 {
+            app.actions.push(Action::Seek((value * duration as f32) as u32));
+        }
+    }
+    let shown = app.seek_preview.unwrap_or(fraction);
     let painter = ui.painter();
-    let rounding = CornerRadius::same(4);
-    painter.rect_filled(bar, rounding, Color32::from_white_alpha(70));
-    painter.rect_filled(
-        Rect::from_min_max(bar.min, pos2(bar.left() + bar.width() * fraction, bar.bottom())),
-        rounding,
-        Color32::WHITE,
-    );
     let time_color = Color32::from_white_alpha(200);
     painter.text(
         pos2(bar.left() - 14.0, y),
         egui::Align2::RIGHT_CENTER,
-        crate::util::format_duration_ms((fraction * duration as f32) as u32),
+        crate::util::format_duration_ms((shown * duration as f32) as u32),
         theme::semibold(16.0),
         time_color,
     );
@@ -458,11 +425,58 @@ fn progress(app: &mut App, ui: &mut egui::Ui, cover: Rect, y: f32, now: &crate::
         time_color,
     );
     if now.playing {
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(250));
     }
 }
 
-/// The pill in the bottom-right corner: lyrics and the queue.
+/// The volume beneath the progress: a speaker icon and a thin bar, narrower
+/// than the progress and centred under it.
+fn volume(app: &mut App, ui: &mut egui::Ui, cover: Rect, y: f32, now: &crate::app::NowPlaying) {
+    if !now.can_set_volume || app.soloist_waiting() {
+        return;
+    }
+    let width = (cover.width() * 0.42).clamp(120.0, 260.0);
+    let bar = Rect::from_center_size(pos2(cover.center().x + 12.0, y), vec2(width, 4.0));
+    let shown = match app.volume_preview {
+        Some(fraction) => fraction,
+        None => f32::from(now.volume_percent) / 100.0,
+    };
+    let (dragging, released) = thin_bar(ui, egui::Id::new("fullscreen-volume"), bar, shown);
+    if let Some(value) = dragging {
+        app.volume_preview = Some(value);
+        app.actions
+            .push(Action::PreviewVolume((value * 100.0).round() as u8));
+    }
+    if let Some(value) = released {
+        app.volume_preview = None;
+        app.actions.push(Action::SetVolume((value * 100.0).round() as u8));
+    }
+    let level = dragging.unwrap_or(shown);
+    let icon = match (level * 100.0).round() as u8 {
+        0 => Icon::VolumeX,
+        1..=33 => Icon::Volume,
+        34..=66 => Icon::Volume1,
+        _ => Icon::Volume2,
+    };
+    let muted = level <= 0.0;
+    if glyph_button(
+        ui,
+        egui::Id::new("fullscreen-mute"),
+        icon,
+        pos2(bar.left() - 20.0, y),
+        16.0,
+        Color32::from_white_alpha(200),
+        1.0,
+        &gettext(app.locale, if muted { "Unmute" } else { "Mute" }),
+    )
+    .clicked()
+    {
+        app.actions.push(Action::ToggleMute);
+    }
+}
+
+/// The pill in the bottom-right corner: the lyrics and the queue.
 pub(super) fn corner(app: &mut App, ui: &mut egui::Ui, rect: Rect, idle: bool) {
     let ctx = ui.ctx().clone();
     let fade = ctx.animate_bool_with_time(
@@ -470,44 +484,53 @@ pub(super) fn corner(app: &mut App, ui: &mut egui::Ui, rect: Rect, idle: bool) {
         !idle,
         crate::motion::seconds(&ctx, FADE_SECONDS),
     );
-    if fade <= 0.0 {
-        return;
-    }
     let size = 18.0;
     let step = 46.0;
     let pill = Rect::from_min_size(
-        pos2(rect.right() - 32.0 - step * 3.0, rect.bottom() - 32.0 - 46.0),
-        vec2(step * 3.0, 46.0),
+        pos2(rect.right() - 32.0 - step * 2.0, rect.bottom() - 32.0 - 46.0),
+        vec2(step * 2.0, 46.0),
     );
-    ui.painter().rect_filled(
-        pill,
-        CornerRadius::same(23),
-        Color32::from_black_alpha((70.0 * fade) as u8),
-    );
+    if fade > 0.0 {
+        ui.painter().rect_filled(
+            pill,
+            CornerRadius::same(23),
+            Color32::from_black_alpha((70.0 * fade) as u8),
+        );
+    }
     let hidden = lyrics_hidden(&ctx);
     let lyrics_at = pos2(pill.left() + step / 2.0, pill.center().y);
-    if !hidden {
-        ui.painter()
-            .circle_filled(lyrics_at, 18.0, Color32::from_white_alpha((60.0 * fade) as u8));
+    if !hidden && fade > 0.0 {
+        ui.painter().circle_filled(
+            lyrics_at,
+            18.0,
+            Color32::from_white_alpha((200.0 * fade) as u8),
+        );
     }
     if glyph_button(
         ui,
         egui::Id::new("fullscreen-corner-lyrics"),
-        Icon::Mic,
+        Icon::MessageSquareText,
         lyrics_at,
         size,
-        Color32::WHITE,
+        if hidden {
+            Color32::WHITE
+        } else {
+            Color32::from_gray(30)
+        },
         fade,
         &gettext(app.locale, if hidden { "Show lyrics" } else { "Hide lyrics" }),
     )
     .clicked()
     {
-        ctx.data_mut(|data| data.insert_temp(lyrics_hidden_id(), !hidden));
+        toggle_lyrics(&ctx);
     }
     let queue_at = pos2(pill.left() + step * 1.5, pill.center().y);
-    if app.show_queue_panel {
-        ui.painter()
-            .circle_filled(queue_at, 18.0, Color32::from_white_alpha((60.0 * fade) as u8));
+    if app.show_queue_panel && fade > 0.0 {
+        ui.painter().circle_filled(
+            queue_at,
+            18.0,
+            Color32::from_white_alpha((200.0 * fade) as u8),
+        );
     }
     if glyph_button(
         ui,
@@ -515,26 +538,16 @@ pub(super) fn corner(app: &mut App, ui: &mut egui::Ui, rect: Rect, idle: bool) {
         Icon::ListMusic,
         queue_at,
         size,
-        Color32::WHITE,
+        if app.show_queue_panel {
+            Color32::from_gray(30)
+        } else {
+            Color32::WHITE
+        },
         fade,
         &gettext(app.locale, "Queue"),
     )
     .clicked()
     {
         app.actions.push(Action::ToggleQueuePanel);
-    }
-    if glyph_button(
-        ui,
-        egui::Id::new("fullscreen-corner-leave"),
-        Icon::Shrink,
-        pos2(pill.left() + step * 2.5, pill.center().y),
-        size,
-        Color32::WHITE,
-        fade,
-        &gettext(app.locale, "Leave full screen (Esc)"),
-    )
-    .clicked()
-    {
-        app.actions.push(Action::SetLyricsFullscreen(false));
     }
 }

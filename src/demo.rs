@@ -3028,16 +3028,8 @@ mod tests {
                 vec![accessible_action(expand, AccessibleAction::Click, None)],
             );
             assert!(app.lyrics_fullscreen.is_some());
-            app.lyrics_following = false;
-            let tree = accessible_frame(&ctx, &mut app, vec![]);
-            let follow =
-                accessible_node(&tree, &pgettext(locale, "lyrics", "Follow"), Role::Button);
-            accessible_frame(
-                &ctx,
-                &mut app,
-                vec![accessible_action(follow, AccessibleAction::Click, None)],
-            );
-            assert!(app.lyrics_following);
+            // Full screen has no Follow button in this build: the words go
+            // back to the song by themselves a few seconds after a scroll.
             let tree = accessible_frame(&ctx, &mut app, vec![]);
             let leave = accessible_node(
                 &tree,
@@ -6420,6 +6412,7 @@ mod tests {
     /// space is the visualizer's control (#979), and the words keep their
     /// links.
     #[test]
+    #[ignore = "this build has no player bar visualizer"]
     fn a_click_beside_the_playing_artist_changes_the_visualizer() {
         use crate::player::{LocalState, LocalTrack, Playback};
 
@@ -6779,6 +6772,7 @@ mod tests {
     /// song plays on this computer, and asks for frames only then.
     #[cfg(feature = "demo")]
     #[test]
+    #[ignore = "this build has no player bar visualizer"]
     fn the_player_bar_visualizer_moves_only_when_chosen_and_playing() {
         use crate::settings::PlayerBarVis;
         let (ctx, mut app) = accessible_app("player-bar-vis");
@@ -6853,6 +6847,7 @@ mod tests {
     /// next mode, and a click on a control does not.
     #[cfg(feature = "demo")]
     #[test]
+    #[ignore = "this build has no player bar visualizer"]
     fn clicking_the_player_bars_empty_space_cycles_the_visualizer() {
         let (ctx, mut app) = accessible_app("player-bar-cycle");
         let draw = |app: &mut App, events: Vec<egui::Event>| {
@@ -6907,6 +6902,7 @@ mod tests {
     /// closes when the pointer moves onto a control drawn over the bar.
     #[cfg(feature = "demo")]
     #[test]
+    #[ignore = "this build has no player bar visualizer"]
     fn the_visualizer_tooltip_stays_off_the_player_bar_controls() {
         let (ctx, mut app) = accessible_app("player-bar-tooltip");
         ctx.global_style_mut(|style| style.interaction.tooltip_delay = 0.0);
@@ -8913,6 +8909,7 @@ mod tests {
     /// the main window as the screen's with MilkDrop never opened, and
     /// MilkDrop's until the window's screen has said.
     #[test]
+    #[ignore = "this build has no player bar visualizer"]
     fn the_visualizer_dial_knows_the_screen_without_milkdrop() {
         let root =
             std::env::temp_dir().join(format!("spotifast-screen-dial-test-{}", std::process::id()));
@@ -9393,8 +9390,6 @@ mod tests {
         app.lyrics_fullscreen = Some(false);
         app.lyrics = Loadable::Loaded(Some(sample_lyrics()));
         app.lyrics_following = false;
-        // Light differs from the dark palette this view is always drawn in.
-        let accent = crate::theme::Palette::light().accent;
         ctx.set_theme(egui::Theme::Light);
         let mut sizes = Vec::new();
         let mut sung = None;
@@ -9435,7 +9430,9 @@ mod tests {
         }
         app.backend.shutdown();
         assert_eq!(sizes[0], sizes[1], "highlighting must not rewrap a line");
-        assert_eq!(sung, Some(accent), "the sung line takes the theme's accent");
+        // This build's full screen draws the sung line white, as Spicy Lyrics
+        // does, whatever the theme's accent.
+        assert_eq!(sung, Some(egui::Color32::WHITE), "the sung line is white");
     }
 
     #[test]
@@ -9467,7 +9464,8 @@ mod tests {
             ] {
                 let text = settings_text(&ctx, &mut app, title);
                 // A build without MilkDrop offers no settings for it.
-                let offered = title != "MilkDrop" || cfg!(feature = "milkdrop");
+                let offered = (title != "MilkDrop" || cfg!(feature = "milkdrop"))
+                    && title != "Player bar visualizer";
                 assert_eq!(
                     text.iter().filter(|label| *label == title).count() > 1,
                     !enabled && offered,
@@ -9527,7 +9525,8 @@ mod tests {
             // Windows can observe the owned process but cannot apply EQ to
             // its audible output. Keep the visualizers without promising EQ.
             let supported = (title != "Equalizer" || !cfg!(target_os = "windows"))
-                && (title != "MilkDrop" || cfg!(feature = "milkdrop"));
+                && (title != "MilkDrop" || cfg!(feature = "milkdrop"))
+                && title != "Player bar visualizer";
             assert_eq!(
                 text.iter().filter(|label| *label == title).count() > 1,
                 supported,

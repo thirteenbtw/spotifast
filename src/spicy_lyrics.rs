@@ -54,7 +54,7 @@ pub async fn fetch(
     uri: &str,
 ) -> Option<Lyrics> {
     let id = uri.strip_prefix("spotify:track:")?;
-    let path = cache_dir.join(format!("spicy-v1-{id}.json"));
+    let path = cache_dir.join(format!("spicy-v2-{id}.json"));
     // The API's terms: nothing it sent may be kept past 30 days, so an
     // older answer is thrown away and asked for again.
     if older_than(&path, MAX_CACHE_AGE) {
@@ -183,34 +183,29 @@ pub fn parse(json: &Value) -> Option<Lyrics> {
                 let Some(lead) = line.get("Lead") else {
                     continue;
                 };
-                let mut words = syllables(lead);
+                let words = syllables(lead);
                 if words.is_empty() {
                     continue;
                 }
-                // Background vocals follow the lead in brackets, timed as sung.
+                // Background vocals keep their own row, as the API sends them.
+                let mut background: Vec<Word> = Vec::new();
                 for group in line
                     .get("Background")
                     .and_then(Value::as_array)
                     .into_iter()
                     .flatten()
                 {
-                    let mut background = syllables(group);
-                    if let (Some(first), Some(_)) = (background.first_mut(), words.last()) {
-                        first.text.insert(0, '(');
-                    }
                     if let Some(last) = background.last_mut() {
-                        last.text.push(')');
-                    }
-                    if let Some(last) = words.last_mut() {
                         last.joined = false;
                     }
-                    words.extend(background);
+                    background.extend(syllables(group));
                 }
                 let at_ms = ms(lead.get("StartTime")).or(Some(words[0].start_ms));
                 lines.push(Line {
                     at_ms,
                     text: joined_text(&words),
                     words,
+                    background,
                     opposite: line
                         .get("OppositeAligned")
                         .and_then(Value::as_bool)
@@ -300,9 +295,11 @@ mod tests {
         assert!(lyrics.synced);
         let line = &lyrics.lines[0];
         assert_eq!(line.at_ms, Some(1000));
-        assert_eq!(line.text, "Hello there (oh)");
+        assert_eq!(line.text, "Hello there");
         assert!(line.opposite);
-        assert_eq!(line.words.len(), 4);
+        assert_eq!(line.words.len(), 3);
+        assert_eq!(line.background.len(), 1);
+        assert_eq!(line.background[0].text, "oh");
         assert_eq!(line.words[1].sung(1700), 0.5);
         let credit = lyrics.credit.unwrap();
         assert_eq!(credit.provider, "Spicy Lyrics");
