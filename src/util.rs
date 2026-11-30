@@ -232,6 +232,22 @@ pub fn tray_template_rgba(size: usize) -> Vec<u8> {
 /// It is the polished disc of `packaging/icons` at every size: a darker rim
 /// around a lit face.
 pub fn app_icon_rgba(size: usize) -> Vec<u8> {
+    // A local icon in packaging/windows/spotify-icon/ (kept out of git, see
+    // build.rs) replaces the drawn mark when it is there.
+    #[cfg(local_app_icon)]
+    {
+        const LOCAL_ICON: &[u8] =
+            include_bytes!("../packaging/windows/spotify-icon/icon-256.png");
+        if let Ok(picture) =
+            image::load_from_memory_with_format(LOCAL_ICON, image::ImageFormat::Png)
+        {
+            let side = u32::try_from(size).unwrap_or(256);
+            return picture
+                .resize_exact(side, side, image::imageops::FilterType::Lanczos3)
+                .to_rgba8()
+                .into_raw();
+        }
+    }
     mark_rgba(size, true)
 }
 
@@ -456,8 +472,10 @@ mod tests {
     /// template keeps its punched-out triangle.
     #[test]
     fn the_icon_is_polished_at_every_size() {
-        // #given the icon at a dock size and at a tray size
-        let (large, small) = (app_icon_rgba(128), app_icon_rgba(32));
+        // #given the drawn mark at a dock size and at a tray size (the
+        // window wears the Spotify icon in this build; the mark is the
+        // fallback and the tray's)
+        let (large, small) = (mark_rgba(128, true), mark_rgba(32, true));
 
         // #then both have a darker rim around a lighter face
         let rim = pixel(&large, 128, 64, 6);

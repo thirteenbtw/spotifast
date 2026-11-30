@@ -13,3 +13,6 @@ docs/.bundle/
 /.cache/
 
 /dist/
+
+# A local app icon (not redistributable); build.rs uses it when present.
+/packaging/windows/spotify-icon/

@@ -278,7 +278,8 @@ tokio = { version = "1", features = ["test-util"] }
 winresource = "0.1"
 
 [features]
-default = ["milkdrop", "soloist-native-audio"]
+# MilkDrop is left out of this build; add "milkdrop" back to bring it back.
+default = ["soloist-native-audio"]
 # Process-only Soloist audio: Mac EQ and visualizers, Windows visualizers.
 soloist-native-audio = ["dep:cc"]
 # Keep the existing maintainer preview command working.

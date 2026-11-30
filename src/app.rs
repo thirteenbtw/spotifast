@@ -4676,6 +4676,7 @@ impl App {
                 duration_ms: now.duration_ms,
             },
             local_file,
+            spicy_key: crate::spicy_lyrics::key(self.settings.spicy_lyrics_key.as_deref()),
         })));
     }
 
@@ -16659,10 +16660,12 @@ mod tests {
                     .map(|i| crate::lyrics::Line {
                         at_ms: Some(i * 5000),
                         text: format!("Autoscroll lyric line {i}"),
+                        ..Default::default()
                     })
                     .collect(),
                 synced: true,
                 instrumental: false,
+                ..Default::default()
             }));
             if let Some(remote) = &mut app.remote {
                 remote.state.is_playing = false;

@@ -204,7 +204,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         app.show_lyrics_panel,
         width,
     );
-    if !app.settings.sidebar_visible {
+    // An auto-hidden sidebar leaves the page's left edge bare, as a hidden one does.
+    let docked_sidebar = app.settings.sidebar_visible && !app.settings.sidebar_autohide;
+    if !docked_sidebar {
         window_controls.topbar_top = window_controls
             .topbar_top
             .max(super::linux_left_controls_inset(ui.ctx()));
@@ -253,7 +255,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 }
                 ui.add_space(2.0);
             }
-            if !app.settings.sidebar_visible
+            if !docked_sidebar
                 && nav_button(ui, &palette, Icon::House, true, &gettext(locale, "Home")).clicked()
             {
                 app.actions.push(Action::Open(Page::Home));
@@ -574,7 +576,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 {
                     app.actions.push(Action::Open(Page::Settings));
                 }
-                if app.visualizers_available()
+                // Only builds with MilkDrop in them offer its window.
+                if cfg!(feature = "milkdrop")
+                    && app.visualizers_available()
                     && theme::icon_button(
                         ui,
                         Icon::AudioLines,

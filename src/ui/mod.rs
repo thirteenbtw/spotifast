@@ -7,6 +7,7 @@ pub mod collection;
 pub(crate) mod devices;
 mod dialogs;
 pub(crate) mod friends;
+mod fullscreen;
 pub mod home;
 mod keys;
 pub mod library;
@@ -91,12 +92,21 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ),
         );
     }
-    player_bar::show(app, ui);
+    // Full screen carries its own transport and progress on the cover, so
+    // the bar stays out of it, as nothing else would move it on and off.
+    // A window too narrow for the large cover keeps the bar.
+    if app.lyrics_fullscreen.is_none() || ui.max_rect().width() < 900.0 {
+        player_bar::show(app, ui);
+    }
     if app.lyrics_fullscreen.is_some() {
         lyrics::fullscreen(app, ui);
     } else {
         if app.settings.sidebar_visible {
-            sidebar::show(app, ui);
+            if app.settings.sidebar_autohide {
+                sidebar::show_autohide(app, ui);
+            } else {
+                sidebar::show(app, ui);
+            }
         }
         if app.show_queue_panel {
             queue::side_panel(app, ui);
@@ -150,7 +160,7 @@ fn keep_room_for_panels(app: &App, ctx: &Context) {
     let panels = app.lyrics_fullscreen.is_none();
     let width = main_min_width(
         topbar::least_width(ctx),
-        panels && app.settings.sidebar_visible,
+        panels && app.settings.sidebar_visible && !app.settings.sidebar_autohide,
         panels && (app.show_queue_panel || app.show_lyrics_panel || app.show_friends_panel),
     )
     .round();

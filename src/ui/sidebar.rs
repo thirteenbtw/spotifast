@@ -591,6 +591,77 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
+/// How close to the window's left edge the pointer must come to call the
+/// auto-hidden sidebar out.
+const AUTOHIDE_EDGE: f32 = 28.0;
+/// How long the auto-hidden sidebar takes to slide in or out.
+const AUTOHIDE_SECONDS: f32 = 0.22;
+
+/// The sidebar in auto-hide mode: off the left edge until the pointer rests
+/// there, then slid over the page instead of pushing it aside. It stays out
+/// while the pointer is over it, while one of its menus is open and while
+/// something is being dragged out of it.
+pub fn show_autohide(app: &mut App, ui: &mut egui::Ui) {
+    let ctx = ui.ctx().clone();
+    let palette = app.palette;
+    let room = ui.max_rect();
+    let width = app
+        .settings
+        .sidebar_width
+        .clamp(super::SIDEBAR_MIN_WIDTH, 600.0)
+        .min(room.width());
+    let id = egui::Id::new("sidebar-autohide");
+    let was_out = ctx.data(|data| data.get_temp::<bool>(id).unwrap_or(false));
+    let pointer = ctx.input(|input| input.pointer.latest_pos());
+    let within_height = |p: egui::Pos2| p.y >= room.top() && p.y <= room.bottom();
+    let at_edge = pointer.is_some_and(|p| within_height(p) && p.x <= room.left() + AUTOHIDE_EDGE);
+    let over_panel =
+        was_out && pointer.is_some_and(|p| within_height(p) && p.x <= room.left() + width);
+    let busy = was_out && (egui::Popup::is_any_open(&ctx) || ctx.dragged_id().is_some());
+    let out = at_edge || over_panel || busy;
+    ctx.data_mut(|data| data.insert_temp(id, out));
+    let shown = ctx.animate_bool_with_time(
+        id.with("slide"),
+        out,
+        crate::motion::seconds(&ctx, AUTOHIDE_SECONDS),
+    );
+    if shown <= 0.0 {
+        return;
+    }
+    let top = 12.0 + theme::titlebar_inset(&ctx) + super::linux_left_controls_inset(&ctx);
+    // Ease out: fast at first, settling into place.
+    let eased = 1.0 - (1.0 - shown).powi(3);
+    let left = room.left() - width * (1.0 - eased);
+    egui::Area::new(id.with("area"))
+        .order(egui::Order::Middle)
+        .constrain(false)
+        .fixed_pos(pos2(left, room.top()))
+        .show(&ctx, |ui| {
+            ui.set_opacity(eased);
+            let shadow = egui::epaint::Shadow {
+                offset: [6, 0],
+                blur: 24,
+                spread: 0,
+                color: egui::Color32::from_black_alpha(110),
+            };
+            Frame::new()
+                .fill(palette.panel)
+                .shadow(shadow)
+                .inner_margin(Margin {
+                    left: 12,
+                    right: 8,
+                    top: top as i8,
+                    bottom: 8,
+                })
+                .show(ui, |ui| {
+                    let inner = vec2(width - 20.0, room.height() - top - 8.0);
+                    ui.set_min_size(inner);
+                    ui.set_max_size(inner);
+                    contents(app, ui, None);
+                });
+        });
+}
+
 fn expanded_art_rect(ui: &egui::Ui) -> Rect {
     let side = expanded_art_side(ui);
     Rect::from_min_size(
@@ -1164,7 +1235,9 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
     });
     ui.add_space(6.0);
 
-    ui.horizontal_wrapped(|ui| {
+    // One row of chips that scrolls sideways (the wheel scrolls it too)
+    // instead of wrapping onto more lines.
+    super::widgets::chip_row(ui, egui::Id::new("sidebar-shelf-chips"), palette.panel, |ui| {
         ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
         for (value, label) in [
             (Filter::Playlists, gettext(locale, "Playlists")),
@@ -1179,7 +1252,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
     });
     let sort = selected_sort(app, filter);
     ui.add_space(4.0);
-    ui.horizontal_wrapped(|ui| {
+    super::widgets::chip_row(ui, egui::Id::new("sidebar-sort-chips"), palette.panel, |ui| {
         sort_menu(app, ui, filter, sort);
         if filter == Filter::Playlists {
             // Translators: Library filter for playlists created by the signed-in user.

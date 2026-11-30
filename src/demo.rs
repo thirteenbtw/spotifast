@@ -877,10 +877,12 @@ fn sample_lyrics() -> crate::lyrics::Lyrics {
             .map(|(at_ms, text)| crate::lyrics::Line {
                 at_ms: Some(*at_ms),
                 text: (*text).to_string(),
+                ..Default::default()
             })
             .collect(),
         synced: true,
         instrumental: false,
+        ..Default::default()
     }
 }
 
@@ -3401,6 +3403,8 @@ mod tests {
     #[test]
     fn the_podcasts_shelf_leaves_out_audiobooks() {
         let (ctx, mut app) = accessible_app("library-podcasts-audiobooks");
+        // The shelf chips scroll in one row: wide enough to show them all.
+        app.settings.sidebar_width = 420.0;
         let view = crate::ui::sidebar::show;
         view_frame(&ctx, &mut app, vec![], view);
         let painted = view_frame(&ctx, &mut app, vec![], view);
@@ -3852,6 +3856,8 @@ mod tests {
             (LibraryShelf::Podcasts, "Podcasts", Page::Podcasts),
         ] {
             let (ctx, mut app) = accessible_app(&format!("library-sort-paging-{shelf:?}"));
+            // The shelf chips scroll in one row: wide enough to show them all.
+            app.settings.sidebar_width = 420.0;
             let view = crate::ui::sidebar::show;
             app.settings.library_sort.insert(shelf, LibrarySort::Name);
             app.library.albums.next_offset = Some(50);
@@ -9460,9 +9466,11 @@ mod tests {
                 "Player bar visualizer",
             ] {
                 let text = settings_text(&ctx, &mut app, title);
+                // A build without MilkDrop offers no settings for it.
+                let offered = title != "MilkDrop" || cfg!(feature = "milkdrop");
                 assert_eq!(
                     text.iter().filter(|label| *label == title).count() > 1,
-                    !enabled,
+                    !enabled && offered,
                     "{title}: {text:?}"
                 );
             }
@@ -9518,7 +9526,8 @@ mod tests {
             let text = settings_text(&ctx, &mut app, title);
             // Windows can observe the owned process but cannot apply EQ to
             // its audible output. Keep the visualizers without promising EQ.
-            let supported = title != "Equalizer" || !cfg!(target_os = "windows");
+            let supported = (title != "Equalizer" || !cfg!(target_os = "windows"))
+                && (title != "MilkDrop" || cfg!(feature = "milkdrop"));
             assert_eq!(
                 text.iter().filter(|label| *label == title).count() > 1,
                 supported,

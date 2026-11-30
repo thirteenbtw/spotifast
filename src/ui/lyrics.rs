@@ -340,6 +340,9 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
                     Some(Align::Center),
                 );
             }
+            if let Some(credit) = &lyrics.credit {
+                credit_line(ui, credit, palette.secondary);
+            }
             // Room for the last line to rise to where a sung line sits.
             ui.add_space((ui.clip_rect().height() * (1.0 - SUNG_LINE_AT)).max(60.0));
         },
@@ -373,7 +376,12 @@ pub fn fullscreen(app: &mut App, ui: &mut egui::Ui) {
             }
             let top = theme::titlebar_inset(ui.ctx()) + 24.0;
             if app.now_playing().is_some() && rect.width() >= COVER_BESIDE_MIN_WIDTH {
+                let idle = super::fullscreen::idle(ui.ctx());
                 with_cover(app, ui, rect, top);
+                super::fullscreen::corner(app, ui, rect, idle);
+                if idle {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::None);
+                }
                 return;
             }
             let width = fullscreen_content_width(rect.width());
@@ -401,20 +409,32 @@ const COVER_BESIDE_MIN_WIDTH: f32 = 900.0;
 /// words to follow, and alone in the middle when there are none, a calm
 /// view of what is playing.
 fn with_cover(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: f32) {
-    let outer = Rect::from_min_max(
-        pos2(rect.left() + 48.0, rect.top() + top),
-        pos2(rect.right() - 48.0, rect.bottom() - 40.0),
-    );
-    let mut header = ui.new_child(UiBuilder::new().max_rect(outer));
-    fullscreen_header(app, &mut header);
+    // No header: the cover carries the view's buttons, and the corner pill
+    // the lyrics and the queue.
     let below = Rect::from_min_max(
-        pos2(outer.left(), header.min_rect().bottom() + 24.0),
-        outer.max,
+        pos2(rect.left() + 48.0, rect.top() + top),
+        pos2(rect.right() - 48.0, rect.bottom() - 96.0),
     );
     // The cover moves aside only for words to read. While they load it
     // stays in the middle, so a song that turns out to have none never
-    // moves at all.
-    let words = matches!(&app.lyrics, Loadable::Loaded(Some(lyrics)) if !lyrics.instrumental);
+    // moves at all. The person can also send the words away.
+    let words = matches!(&app.lyrics, Loadable::Loaded(Some(lyrics)) if !lyrics.instrumental)
+        && !super::fullscreen::lyrics_hidden(ui.ctx());
+    if words && !app.lyrics_following {
+        let follow = Rect::from_min_size(pos2(rect.left() + 32.0, rect.bottom() - 72.0), vec2(160.0, 36.0));
+        let mut follow_ui = ui.new_child(UiBuilder::new().max_rect(follow));
+        if theme::pill_button(
+            &mut follow_ui,
+            &theme::Palette::dark(),
+            &pgettext(app.locale, "lyrics", "Follow"),
+            false,
+        )
+        .clicked()
+        {
+            app.actions.push(Action::FollowLyrics);
+        }
+    }
+    let caption = super::fullscreen::CAPTION_HEIGHT;
     // The queue docks right while its flag is on, in both arrangements.
     // Without it the room below is untouched, preserving the stock layout.
     let gap = 64.0;
@@ -442,12 +462,12 @@ fn with_cover(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: f32) {
         if app.show_queue_panel {
             // The cover docks left; the lyrics take the middle that remains.
             let room = lyrics_end - below.left();
-            let side = (room * 0.42).min(below.height() - 90.0).clamp(160.0, 520.0);
+            let side = (room * 0.42).min(below.height() - caption).clamp(160.0, 520.0);
             let column = Rect::from_min_size(
-                pos2(below.left(), below.center().y - (side + 90.0) / 2.0),
-                vec2(side, side + 90.0),
+                pos2(below.left(), below.center().y - (side + caption) / 2.0),
+                vec2(side, side + caption),
             );
-            big_cover(app, ui, column, Align::Min);
+            super::fullscreen::cover(app, ui, column);
             let lyrics_avail = lyrics_end - column.right() - gap;
             let lyrics_width = lyrics_avail.clamp(80.0, LYRICS_BESIDE_WIDTH);
             // Centre the block between the cover and the queue when there is
@@ -462,15 +482,15 @@ fn with_cover(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: f32) {
         } else {
             // The cover and the lyrics are one group, centred in the window.
             let side = (below.width() * 0.38)
-                .min(below.height() - 90.0)
+                .min(below.height() - caption)
                 .clamp(200.0, 520.0);
             let lyrics_width = (below.width() - side - gap).min(LYRICS_BESIDE_WIDTH);
             let left = below.center().x - (side + gap + lyrics_width) / 2.0;
             let column = Rect::from_min_size(
-                pos2(left, below.center().y - (side + 90.0) / 2.0),
-                vec2(side, side + 90.0),
+                pos2(left, below.center().y - (side + caption) / 2.0),
+                vec2(side, side + caption),
             );
-            big_cover(app, ui, column, Align::Min);
+            super::fullscreen::cover(app, ui, column);
             let lyrics = Rect::from_min_max(
                 pos2(column.right() + gap, below.top()),
                 pos2(column.right() + gap + lyrics_width, below.bottom()),
@@ -486,11 +506,11 @@ fn with_cover(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: f32) {
         // Without the queue the span is the whole room, matching the stock
         // centred cover exactly.
         let min_side = if app.show_queue_panel { 160.0 } else { 200.0 };
-        let side = (span.height() - 140.0)
+        let side = (span.height() - caption - 50.0)
             .min(span.width() * 0.5)
             .clamp(min_side, 560.0);
-        let column = Rect::from_center_size(span.center(), vec2(side, side + 90.0));
-        big_cover(app, ui, column, Align::Center);
+        let column = Rect::from_center_size(span.center(), vec2(side, side + caption));
+        super::fullscreen::cover(app, ui, column);
         // Why there are no words, quietly, under the song, or that they
         // are still being fetched.
         let (heading, detail) = match &app.lyrics {
@@ -547,60 +567,6 @@ fn with_cover(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: f32) {
             Color32::from_gray(170),
         );
     }
-}
-
-/// The playing song's cover filling the top of `column`, with its title and
-/// artists beneath, aligned to its left edge or centred.
-fn big_cover(app: &mut App, ui: &mut egui::Ui, column: Rect, align: Align) {
-    let Some(now) = app.now_playing() else {
-        return;
-    };
-    let side = column.width();
-    let cover = Rect::from_min_size(column.min, vec2(side, side));
-    let radius = 10.0;
-    ui.painter().add(
-        egui::epaint::Shadow {
-            offset: [0, 18],
-            blur: 48,
-            spread: 0,
-            color: Color32::from_black_alpha(140),
-        }
-        .as_shape(cover, radius),
-    );
-    widgets::playing_cover(
-        ui,
-        &theme::Palette::dark(),
-        app.backend.art(),
-        "fullscreen-lyrics",
-        now.art_url.as_deref().or(now.art_small.as_deref()),
-        cover,
-        radius,
-    );
-    let art = now.art_url.is_some() || now.art_small.is_some();
-    cover_opens_immersive(app, ui, cover, art);
-    let words = Rect::from_min_max(pos2(column.left(), cover.bottom() + 18.0), column.max);
-    let mut text = ui.new_child(
-        UiBuilder::new()
-            .max_rect(words)
-            .layout(Layout::top_down(align)),
-    );
-    text.spacing_mut().item_spacing.y = 4.0;
-    text.add(
-        egui::Label::new(
-            egui::RichText::new(&now.title)
-                .font(theme::semibold(22.0))
-                .color(Color32::WHITE),
-        )
-        .truncate(),
-    );
-    text.add(
-        egui::Label::new(
-            egui::RichText::new(&now.subtitle)
-                .font(theme::regular(14.0))
-                .color(Color32::from_gray(225)),
-        )
-        .truncate(),
-    );
 }
 
 fn fullscreen_content_width(viewport_width: f32) -> f32 {
@@ -743,7 +709,17 @@ fn background(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
     if let (Some((texture, size)), Some(tint)) = (image, tint) {
         let uv = cover_uv(rect.size(), size);
         let tint = tint.map(Color32::from_gray);
-        painter.add(shaded_image(texture, rect, uv, tint));
+        if crate::motion::reduced(ui.ctx()) {
+            painter.add(shaded_image(texture, rect, uv, tint));
+        } else {
+            // The blurred cover drifts and turns in two layers, slowly, so
+            // its colours flow into each other behind the view.
+            let time = ui.ctx().input(|input| input.time) as f32;
+            painter.add(flowing_image(texture, rect, uv, tint, time, 0.0, 255));
+            painter.add(flowing_image(texture, rect, uv, tint, time, 2.4, 140));
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(33));
+        }
     }
     if let Some(veil) = veil {
         let [top, bottom] = veil.map(Color32::from_black_alpha);
@@ -754,7 +730,7 @@ fn background(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
 /// How much of its light the backdrop keeps at the top of the view and at
 /// the bottom. It darkens downwards, so the words and the player bar read
 /// over any cover.
-const BACKDROP_LIGHT: [f32; 2] = [135.0 / 255.0, 135.0 / 255.0 * 160.0 / 255.0];
+const BACKDROP_LIGHT: [f32; 2] = [0.82, 0.64];
 
 /// The tint of the blurred art before anything darkens it.
 const BACKDROP_ART: u8 = 180;
@@ -795,6 +771,61 @@ fn shaded_image(
         (rect.left_bottom(), uv.left_bottom(), bottom),
     ] {
         mesh.vertices.push(egui::epaint::Vertex { pos, uv, color });
+    }
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    egui::Shape::mesh(mesh)
+}
+
+/// `texture` over `rect` like [`shaded_image`], but zoomed in on a part of
+/// `uv` that wanders and turns with `time`. `phase` sets a layer apart from
+/// the others; `alpha` is how much of it shows.
+fn flowing_image(
+    texture: egui::TextureId,
+    rect: Rect,
+    uv: Rect,
+    [top, bottom]: [Color32; 2],
+    time: f32,
+    phase: f32,
+    alpha: u8,
+) -> egui::Shape {
+    const ZOOM: f32 = 0.62;
+    const DRIFT: f32 = 0.08;
+    let t = time + phase * 10.0;
+    let direction = if phase == 0.0 { 1.0 } else { -1.0 };
+    let angle = direction * t * 0.035;
+    let centre = uv.center()
+        + vec2(
+            DRIFT * uv.width() * (t * 0.071).sin(),
+            DRIFT * uv.height() * (t * 0.053).cos(),
+        );
+    let half = uv.size() * ZOOM / 2.0;
+    let (sin, cos) = angle.sin_cos();
+    let turn = |x: f32, y: f32| {
+        let (x, y) = (x * half.x, y * half.y);
+        centre + vec2(x * cos - y * sin, x * sin + y * cos)
+    };
+    let faded = |color: Color32| {
+        let a = f32::from(alpha) / 255.0;
+        Color32::from_rgba_premultiplied(
+            (f32::from(color.r()) * a) as u8,
+            (f32::from(color.g()) * a) as u8,
+            (f32::from(color.b()) * a) as u8,
+            alpha,
+        )
+    };
+    let mut mesh = egui::Mesh::with_texture(texture);
+    for (pos, uv, color) in [
+        (rect.left_top(), turn(-1.0, -1.0), top),
+        (rect.right_top(), turn(1.0, -1.0), top),
+        (rect.right_bottom(), turn(1.0, 1.0), bottom),
+        (rect.left_bottom(), turn(-1.0, 1.0), bottom),
+    ] {
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos,
+            uv,
+            color: faded(color),
+        });
     }
     mesh.add_triangle(0, 1, 2);
     mesh.add_triangle(0, 2, 3);
@@ -886,6 +917,64 @@ fn track_heading(app: &mut App, ui: &mut egui::Ui) {
             });
         });
     }
+}
+
+/// A timed line laid out piece by piece, each in the colour `color_of` gives
+/// it, wrapping at `wrap`.
+fn word_galley(
+    ui: &egui::Ui,
+    line: &crate::lyrics::Line,
+    font: egui::FontId,
+    wrap: f32,
+    color_of: impl Fn(&crate::lyrics::Word) -> Color32,
+) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::default();
+    job.wrap.max_width = wrap;
+    let last = line.words.len().saturating_sub(1);
+    for (index, word) in line.words.iter().enumerate() {
+        let mut text = word.text.clone();
+        if !word.joined && index < last {
+            text.push(' ');
+        }
+        job.append(
+            &text,
+            0.0,
+            egui::TextFormat::simple(font.clone(), color_of(word)),
+        );
+    }
+    ui.fonts_mut(|fonts| fonts.layout_job(job))
+}
+
+/// Where the lyrics come from, small and quiet at their end, as the source
+/// asks: the provider always, and for a community sync who uploaded it and
+/// who made it, each linking to their page.
+fn credit_line(ui: &mut egui::Ui, credit: &crate::lyrics::Credit, color: Color32) {
+    ui.add_space(8.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let font = theme::regular(13.0);
+        let quiet = |ui: &mut egui::Ui, words: &str| {
+            ui.label(egui::RichText::new(words).font(font.clone()).color(color));
+        };
+        quiet(ui, &format!("Lyrics from {}", credit.provider));
+        let person = |ui: &mut egui::Ui, lead: &str, who: &crate::lyrics::Person| {
+            quiet(ui, lead);
+            let name = egui::RichText::new(&who.name)
+                .font(theme::semibold(13.0))
+                .color(color);
+            if who.url.is_empty() {
+                ui.label(name);
+            } else {
+                ui.hyperlink_to(name, &who.url);
+            }
+        };
+        if let Some(uploader) = &credit.uploader {
+            person(ui, "· uploaded by", uploader);
+        }
+        if let Some(maker) = &credit.maker {
+            person(ui, ", made by", maker);
+        }
+    });
 }
 
 fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
@@ -1033,8 +1122,24 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                 // Untimed words have nowhere to jump to, but a click on them
                 // is still on a line, so it must not reach the backdrop.
                 let sense = Sense::click();
-                let galley =
-                    crate::bidi::layout(ui.painter(), text, font, color, wrap, usize::MAX, None);
+                let galley = if lyrics.synced && !line.words.is_empty() && lit > 0.0 {
+                    // Word by word: what has been sung takes the accent, the
+                    // word being sung fills towards it as it goes.
+                    if is_active {
+                        ui.ctx()
+                            .request_repaint_after(std::time::Duration::from_millis(16));
+                    }
+                    let unsung = blend(quiet, palette.text, 0.45 * lit);
+                    word_galley(
+                        ui,
+                        line,
+                        font,
+                        wrap,
+                        |word| blend(unsung, app.palette.accent, word.sung(now.position_ms) * lit),
+                    )
+                } else {
+                    crate::bidi::layout(ui.painter(), text, font, color, wrap, usize::MAX, None)
+                };
                 let galley = scaled(galley, scale);
                 let center = ui.cursor().top() + galley.size().y * 0.5;
                 let edge = ((center - viewport.top()).min(viewport.bottom() - center)
@@ -1074,6 +1179,9 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                     Some(Align::Center),
                     animation,
                 );
+            }
+            if let Some(credit) = &lyrics.credit {
+                credit_line(ui, credit, palette.text.gamma_multiply(0.7));
             }
             ui.add_space(below.max(60.0));
         });
@@ -1219,14 +1327,13 @@ mod tests {
     /// at the bottom. Without art the same black lies over the bare window.
     #[test]
     fn the_backdrop_is_one_layer_as_dark_as_the_three_it_was() {
-        let veiled = 1.0 - 120.0 / 255.0;
-        let shaded = veiled * (1.0 - 95.0 / 255.0);
+        // This build keeps the backdrop brighter, nearer the cover's colours.
         let (tint, veil) = super::backdrop_layers(Some(true));
         let art = |light: f32| (180.0 * light).round() as u8;
-        assert_eq!(tint, Some([art(veiled), art(shaded)]));
-        assert_eq!(tint, Some([95, 60]));
+        assert_eq!(tint, Some([art(0.82), art(0.64)]));
+        assert_eq!(tint, Some([148, 115]));
         assert_eq!(veil, None, "art that fills its picture needs no black");
-        assert_eq!(super::backdrop_layers(None), (None, Some([120, 170])));
+        assert_eq!(super::backdrop_layers(None), (None, Some([46, 92])));
     }
 
     /// A cover with see-through parts shows the window through them, and
@@ -1236,10 +1343,10 @@ mod tests {
     fn a_see_through_cover_keeps_the_black_over_it() {
         let (tint, veil) = super::backdrop_layers(Some(false));
         assert_eq!(tint, Some([180, 180]));
-        assert_eq!(veil, Some([120, 170]));
+        assert_eq!(veil, Some([46, 92]));
         let under = |veil: u8| (180.0 * (1.0 - f32::from(veil) / 255.0)).round() as u8;
         let (whole, _) = super::backdrop_layers(Some(true));
-        assert_eq!(whole, Some([under(120), under(170)]));
+        assert_eq!(whole, Some([under(46), under(92)]));
     }
 
     #[test]

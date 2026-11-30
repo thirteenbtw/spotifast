@@ -1019,6 +1019,9 @@ pub struct LyricsRequest {
     /// The local file a `spotify:local:` track plays from, whose own
     /// lyrics come before LRCLIB's.
     pub local_file: Option<std::path::PathBuf>,
+    /// The Spicy Lyrics API key, when one is set: its word-by-word syncs
+    /// come before Spotify's and LRCLIB's.
+    pub spicy_key: Option<String>,
 }
 
 pub enum Event {
@@ -4936,7 +4939,15 @@ impl Worker {
                     .flatten(),
                 None => None,
             };
-            let exact = match own {
+            // With a Spicy Lyrics key, its sync comes next: community
+            // word-by-word syncs first, then Apple Music's and Spotify's.
+            let spicy = match (&own, &request.spicy_key, &http) {
+                (None, Some(key), Ok(client)) => {
+                    crate::spicy_lyrics::fetch(client, &cache_dir, key, &request.uri).await
+                }
+                _ => None,
+            };
+            let exact = match own.or(spicy) {
                 Some(found) => Some(found),
                 None => spotify_lyrics(engine, &request.uri, &cache_dir).await,
             };

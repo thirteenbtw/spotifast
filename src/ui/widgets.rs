@@ -3035,19 +3035,90 @@ pub fn linked_shelf(
     clicked
 }
 
+/// The round paging arrows over a shelf's ends.
+const SHELF_ARROW_SIZE: f32 = 36.0;
+/// How long a shelf takes to slide one page.
+const SHELF_PAGE_SECONDS: f32 = 0.35;
+
+/// A shelf's cards in one row without a scroll bar. While the pointer is over
+/// the row, round arrows at its ends page it left and right; a wheel or a
+/// trackpad still scrolls it as before.
 fn shelf_cards(ui: &mut Ui, id: &str, add_contents: impl FnOnce(&mut Ui)) {
     ui.add_space(4.0);
-    crate::autoscroll::show(
-        ui,
-        egui::ScrollArea::horizontal().id_salt(id),
-        egui::Vec2b::new(true, false),
-        |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = CARD_GAP / 2.0;
-                add_contents(ui);
-            });
-        },
+    let ctx = ui.ctx().clone();
+    let target_id = egui::Id::new(("shelf-page-target", id));
+    let last_id = target_id.with("last-offset");
+    let target = ctx.data(|data| data.get_temp::<f32>(target_id));
+    let last = ctx.data(|data| data.get_temp::<f32>(last_id)).unwrap_or(0.0);
+    // Follows the row's own offset while idle, so a page always slides from
+    // where the row is.
+    let slid = ctx.animate_value_with_time(
+        target_id.with("slide"),
+        target.unwrap_or(last),
+        crate::motion::seconds(&ctx, SHELF_PAGE_SECONDS),
     );
+    let mut area = egui::ScrollArea::horizontal()
+        .id_salt(id)
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+    if let Some(target) = target {
+        area = area.horizontal_scroll_offset(slid);
+        if (slid - target).abs() < 0.5 {
+            ctx.data_mut(|data| data.remove::<f32>(target_id));
+        }
+    }
+    let output = crate::autoscroll::show(ui, area, egui::Vec2b::new(true, false), |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = CARD_GAP / 2.0;
+            add_contents(ui);
+        });
+    });
+    let rect = output.inner_rect;
+    let offset = output.state.offset.x;
+    let max = (output.content_size.x - rect.width()).max(0.0);
+    ctx.data_mut(|data| data.insert_temp(last_id, offset));
+    // By position, not by layer: a card's tooltip lies over the row and
+    // would otherwise hide the arrows while the pointer is still on it.
+    let hovered = ctx
+        .pointer_hover_pos()
+        .is_some_and(|pointer| rect.intersect(ui.clip_rect()).contains(pointer));
+    if !hovered || max <= 0.5 {
+        ui.add_space(12.0);
+        return;
+    }
+    // A page is the row's width less one card, so the card at the edge
+    // stays in view and shows where the row went on from.
+    let page = (rect.width() - CARD_WIDTH).max(CARD_WIDTH);
+    let centre_y = rect.top() + CARD_ART / 2.0 + 12.0;
+    let arrows = [
+        (offset > 0.5, Icon::ChevronLeft, rect.left() + 8.0, -page),
+        (offset < max - 0.5, Icon::ChevronRight, rect.right() - 8.0 - SHELF_ARROW_SIZE, page),
+    ];
+    for (index, (shown, icon, left, step)) in arrows.into_iter().enumerate() {
+        if !shown {
+            continue;
+        }
+        let button = Rect::from_min_size(
+            pos2(left, centre_y - SHELF_ARROW_SIZE / 2.0),
+            vec2(SHELF_ARROW_SIZE, SHELF_ARROW_SIZE),
+        );
+        let response = ui.interact(button, target_id.with(("arrow", index)), Sense::click());
+        let fill = if response.hovered() {
+            egui::Color32::from_black_alpha(220)
+        } else {
+            egui::Color32::from_black_alpha(170)
+        };
+        let painter = ui.painter().with_clip_rect(rect);
+        painter.circle_filled(button.center(), SHELF_ARROW_SIZE / 2.0, fill);
+        let glyph = SHELF_ARROW_SIZE * 0.5;
+        icon.image(egui::Color32::WHITE, glyph)
+            .paint_at(ui, Rect::from_center_size(button.center(), Vec2::splat(glyph)));
+        if response.clicked() {
+            let from = target.unwrap_or(offset);
+            let to = (from + step).clamp(0.0, max);
+            ctx.data_mut(|data| data.insert_temp(target_id, to));
+            ctx.request_repaint();
+        }
+    }
     ui.add_space(12.0);
 }
 

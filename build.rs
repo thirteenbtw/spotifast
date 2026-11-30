@@ -46,12 +46,27 @@ fn main() {
     #[cfg(feature = "soloist-native-audio")]
     native_soloist_audio();
     fastframe_i18n::build::compile_catalogs("assets/i18n");
+    // A local icon set in packaging/windows/spotify-icon/ (kept out of git)
+    // replaces the app's own icon; without it the build wears Spotifast's.
+    const LOCAL_ICON_DIR: &str = "packaging/windows/spotify-icon";
+    println!("cargo:rustc-check-cfg=cfg(local_app_icon)");
+    println!("cargo:rerun-if-changed={LOCAL_ICON_DIR}");
+    let local_icon = std::path::Path::new(LOCAL_ICON_DIR).join("icon-256.png").is_file();
+    if local_icon {
+        println!("cargo:rustc-cfg=local_app_icon");
+    }
     #[cfg(windows)]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        println!("cargo:rerun-if-changed=packaging/windows/spotifast.ico");
+        let local_ico = format!("{LOCAL_ICON_DIR}/app.ico");
+        let icon = if std::path::Path::new(&local_ico).is_file() {
+            local_ico.as_str()
+        } else {
+            "packaging/windows/spotifast.ico"
+        };
+        println!("cargo:rerun-if-changed={icon}");
         let mut resource = winresource::WindowsResource::new();
         resource
-            .set_icon("packaging/windows/spotifast.ico")
+            .set_icon(icon)
             .set("ProductName", "Spotifast")
             // Task Manager and the Windows mixer name the process by its description.
             .set("FileDescription", "Spotifast");

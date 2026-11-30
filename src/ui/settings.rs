@@ -458,7 +458,27 @@ pub(super) fn spotify_access_control(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
+/// The settings column's width: a section at its widest, 760 points plus
+/// its 20 point margins on both sides.
+const SETTINGS_COLUMN_WIDTH: f32 = 800.0;
+
+/// The settings page, as one column centred in the space beside the panels.
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
+    let room = ui.available_width();
+    let column = room.min(SETTINGS_COLUMN_WIDTH);
+    let side = ((room - column) / 2.0).floor().max(0.0);
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.add_space(side);
+        ui.vertical(|ui| {
+            ui.set_width(column);
+            ui.spacing_mut().item_spacing.x = 8.0;
+            show_column(app, ui);
+        });
+    });
+}
+
+fn show_column(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let locale = app.locale;
     ui.add_space(8.0);
@@ -1198,6 +1218,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let themes_folder = gettext(locale, "Open themes folder");
     let accent_from_art = gettext(locale, "Colour from album art");
     let sidebar_compact = gettext(locale, "Compact library sidebar");
+    let sidebar_autohide = gettext(locale, "Auto-hide library sidebar");
     let tracklist_compact = gettext(locale, "Compact track list");
     let middle_click = gettext(locale, "Middle-click autoscroll");
     let custom_titlebar = gettext(locale, "Custom title bar");
@@ -1319,9 +1340,70 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         ),
         pair_row(fastframe_theme::Base::Light),
         pair_row(fastframe_theme::Base::Dark),
+        RowText::new(
+            sidebar_autohide.clone(),
+            gettext(
+                locale,
+                "Hide the sidebar off the left edge; it slides over the page while the pointer rests there.",
+            ),
+        ),
     ];
     for index in [8, 9, 10] {
         appearance_rows[index].available &= visualizers;
+    }
+    let spicy = "Spicy Lyrics".to_string();
+    let spicy_rows = [
+        RowText::new(
+            gettext(locale, "API key"),
+            gettext(
+                locale,
+                "Word-by-word lyrics from Spicy Lyrics. Create an application at developers.spicylyrics.org and paste its secret key (sl_sk_…).",
+            ),
+        ),
+        RowText::new(
+            gettext(locale, "Get a key"),
+            gettext(locale, "Open the Spicy Lyrics developer dashboard."),
+        ),
+    ];
+    if section_matches(&needle, &spicy, &spicy_rows) {
+        any_visible = true;
+        section(ui, &palette, &spicy, |ui| {
+            filtered_row(ui, &palette, &needle, &spicy, &spicy_rows[0], |ui| {
+                let mut key = app.settings.spicy_lyrics_key.clone().unwrap_or_default();
+                let response = Frame::new()
+                    .fill(palette.surface)
+                    .corner_radius(CornerRadius::same(6))
+                    .inner_margin(Margin::symmetric(10, 6))
+                    .show(ui, |ui| {
+                        widgets::text_edit(
+                            ui,
+                            app.locale,
+                            egui::TextEdit::singleline(&mut key)
+                                .id(egui::Id::new("spicy-lyrics-key"))
+                                .password(true)
+                                .hint_text(egui::RichText::new("sl_sk_…").color(palette.dim))
+                                .font(theme::regular(13.0))
+                                .frame(egui::Frame::NONE)
+                                .desired_width(200.0),
+                        )
+                    })
+                    .inner;
+                if response.changed() {
+                    let trimmed = key.trim().to_string();
+                    app.settings.spicy_lyrics_key = (!trimmed.is_empty()).then_some(trimmed);
+                    changed = true;
+                }
+            });
+            filtered_row(ui, &palette, &needle, &spicy, &spicy_rows[1], |ui| {
+                if theme::pill_button(ui, &palette, &gettext(locale, "Open dashboard"), false)
+                    .clicked()
+                {
+                    app.actions.push(Action::OpenUrl(
+                        "https://developers.spicylyrics.org/dashboard/applications".into(),
+                    ));
+                }
+            });
+        });
     }
     if section_matches(&needle, &appearance, &appearance_rows) {
         any_visible = true;
@@ -1564,6 +1646,25 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         &palette,
                         &sidebar_compact,
                         &mut app.settings.sidebar_compact,
+                    )
+                    .changed()
+                    {
+                        changed = true;
+                    }
+                },
+            );
+            filtered_row(
+                ui,
+                &palette,
+                &needle,
+                &appearance,
+                &appearance_rows[13],
+                |ui| {
+                    if widgets::switch(
+                        ui,
+                        &palette,
+                        &sidebar_autohide,
+                        &mut app.settings.sidebar_autohide,
                     )
                     .changed()
                     {
@@ -2137,7 +2238,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 .join(" "),
         ),
     ];
-    if visualizers && section_matches(&needle, "MilkDrop", &milkdrop_rows) {
+    if cfg!(feature = "milkdrop")
+        && visualizers
+        && section_matches(&needle, "MilkDrop", &milkdrop_rows)
+    {
         any_visible = true;
         section(ui, &palette, "MilkDrop", |ui| {
             filtered_row(ui, &palette, &needle, "MilkDrop", &milkdrop_rows[0], |ui| {

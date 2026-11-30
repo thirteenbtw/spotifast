@@ -49,6 +49,55 @@ pub struct Line {
     /// When the line starts; `None` in lyrics that carry no timing.
     pub at_ms: Option<u32>,
     pub text: String,
+    /// The line word by word (or syllable by syllable) with their own times,
+    /// when the source has them. Empty for line-synced and plain lyrics.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<Word>,
+    /// A second singer's line, drawn against the other edge.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub opposite: bool,
+}
+
+/// One timed piece of a line: a word, or a syllable of one.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Word {
+    pub start_ms: u32,
+    pub end_ms: u32,
+    pub text: String,
+    /// The next piece continues this word, so no space goes between them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub joined: bool,
+}
+
+impl Word {
+    /// How much of the piece has been sung at `position_ms`, 0 to 1.
+    pub fn sung(&self, position_ms: u32) -> f32 {
+        if position_ms <= self.start_ms {
+            0.0
+        } else if position_ms >= self.end_ms || self.end_ms <= self.start_ms {
+            1.0
+        } else {
+            (position_ms - self.start_ms) as f32 / (self.end_ms - self.start_ms) as f32
+        }
+    }
+}
+
+/// Someone to credit for a sync, with the page that shows them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Person {
+    pub name: String,
+    pub url: String,
+}
+
+/// Who the lyrics come from, shown with them as their source asks.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Credit {
+    /// The provider's name, such as "Spicy Lyrics" or "Apple Music".
+    pub provider: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uploader: Option<Person>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maker: Option<Person>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,6 +107,9 @@ pub struct Lyrics {
     pub synced: bool,
     /// The database knows there are no words.
     pub instrumental: bool,
+    /// Who to credit, for sources that ask to be credited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit: Option<Credit>,
 }
 
 impl Lyrics {
@@ -99,6 +151,7 @@ pub fn from_spotify(json: &serde_json::Value) -> Option<Lyrics> {
             Some(Line {
                 at_ms,
                 text: text.to_string(),
+                ..Default::default()
             })
         })
         .collect();
@@ -110,6 +163,7 @@ pub fn from_spotify(json: &serde_json::Value) -> Option<Lyrics> {
         lines,
         synced,
         instrumental: false,
+        ..Default::default()
     })
 }
 
@@ -359,6 +413,7 @@ impl Record {
                     lines,
                     synced: true,
                     instrumental: false,
+                    ..Default::default()
                 });
             }
         }
@@ -369,10 +424,12 @@ impl Record {
                 .map(|line| Line {
                     at_ms: None,
                     text: line.trim_end().to_string(),
+                    ..Default::default()
                 })
                 .collect(),
             synced: false,
             instrumental: false,
+            ..Default::default()
         })
     }
 }
@@ -657,6 +714,7 @@ pub fn from_text(text: &str) -> Option<Lyrics> {
             lines: timed,
             synced: true,
             instrumental: false,
+            ..Default::default()
         });
     }
     Some(Lyrics {
@@ -666,10 +724,12 @@ pub fn from_text(text: &str) -> Option<Lyrics> {
             .map(|line| Line {
                 at_ms: None,
                 text: line.trim_end().to_string(),
+                ..Default::default()
             })
             .collect(),
         synced: false,
         instrumental: false,
+        ..Default::default()
     })
 }
 
@@ -695,6 +755,7 @@ pub fn parse_lrc(text: &str) -> Vec<Line> {
             lines.push(Line {
                 at_ms: Some(at_ms),
                 text: body.to_string(),
+                ..Default::default()
             });
         }
     }
@@ -1063,6 +1124,7 @@ mod tests {
             lines: parse_lrc("[00:05]a\n[00:10]b\n[00:15]c"),
             synced: true,
             instrumental: false,
+            ..Default::default()
         };
         assert_eq!(lyrics.active_line(0), None);
         assert_eq!(lyrics.active_line(5_000), Some(0));
@@ -1072,6 +1134,7 @@ mod tests {
             lines: vec![Line::default()],
             synced: false,
             instrumental: false,
+            ..Default::default()
         };
         assert_eq!(plain.active_line(5_000), None);
     }

@@ -104,6 +104,7 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             key(Modifiers::COMMAND, Key::M, Action::ToggleWinampWindow);
         }
         // Winamp's key for starting and stopping the visualisation plug-in.
+        #[cfg(feature = "milkdrop")]
         key(
             Modifiers::COMMAND | Modifiers::SHIFT,
             Key::K,
