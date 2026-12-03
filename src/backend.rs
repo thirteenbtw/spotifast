@@ -897,6 +897,11 @@ pub enum Command {
     Lyrics(Box<LyricsRequest>),
     /// Connect to Last.fm, or report a play to it.
     LastFm(Box<crate::lastfm::Request>),
+    /// Read a stats.fm profile's statistics over a range.
+    StatsFm {
+        user: String,
+        range: crate::statsfm::Range,
+    },
     /// The account's playlist tree, folders and all, from the session.
     Rootlist,
     /// Internal: a rootlist read completed for this signed-in session.
@@ -1121,6 +1126,12 @@ pub enum Event {
     },
     /// Last.fm answered a request the app needs to hear about.
     LastFm(crate::lastfm::Answer),
+    /// A stats.fm profile's statistics, for the profile and range asked.
+    StatsFm {
+        user: String,
+        range: crate::statsfm::Range,
+        result: Result<crate::statsfm::Stats, String>,
+    },
     /// The account's playlist tree, folders and all, and which of its
     /// playlists take songs from this account.
     Rootlist {
@@ -2826,6 +2837,7 @@ impl Worker {
                 }
                 Command::Lyrics(request) => self.fetch_lyrics(*request),
                 Command::LastFm(request) => self.last_fm(*request),
+                Command::StatsFm { user, range } => self.stats_fm(user, range),
                 Command::Rootlist => self.fetch_rootlist(),
                 Command::RootlistFinished { generation, result } => {
                     self.on_rootlist_finished(generation, result);
@@ -4942,6 +4954,27 @@ impl Worker {
                 let _ = events.send(Event::LastFm(answer));
                 waker.wake();
             }
+        });
+    }
+
+    /// Reads stats.fm off the UI thread and sends back what it found.
+    fn stats_fm(&self, user: String, range: crate::statsfm::Range) {
+        let http = self.http.client();
+        let events = self.events.clone();
+        let waker = self.waker.clone();
+        tokio::spawn(async move {
+            let result = match http {
+                Ok(http) => crate::statsfm::fetch(&http, &user, range)
+                    .await
+                    .map_err(|error| format!("{error:#}")),
+                Err(error) => Err(error),
+            };
+            let _ = events.send(Event::StatsFm {
+                user,
+                range,
+                result,
+            });
+            waker.wake();
         });
     }
 

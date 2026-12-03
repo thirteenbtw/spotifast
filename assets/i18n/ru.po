@@ -4312,6 +4312,120 @@ msgstr ""
 "драйвер или включите GPU-ускорение для виртуальной машины. Открыть {url}, "
 "чтобы узнать больше?"
 
+msgid "Auto-hide library sidebar"
+msgstr "Автоскрытие боковой панели"
+
+msgid "Hide the sidebar off the left edge; it slides over the page while the pointer rests there."
+msgstr "Панель прячется за левый край и выезжает поверх страницы, когда к нему подводишь указатель."
+
+msgid "API key"
+msgstr "Ключ API"
+
+msgid "Word-by-word lyrics from Spicy Lyrics. Create an application at developers.spicylyrics.org and paste its secret key (sl_sk_…)."
+msgstr "Пословный текст песен из Spicy Lyrics. Создай приложение на developers.spicylyrics.org и вставь его секретный ключ (sl_sk_…)."
+
+msgid "Get a key"
+msgstr "Получить ключ"
+
+msgid "Open the Spicy Lyrics developer dashboard."
+msgstr "Открыть панель разработчика Spicy Lyrics."
+
+msgid "Open dashboard"
+msgstr "Открыть панель"
+
+msgid "Scrobble what you play here. Create an API account at last.fm/api/account/create and paste its key and shared secret."
+msgstr "Скробблить то, что играет здесь. Создай API-аккаунт на last.fm/api/account/create и вставь его ключ и секрет."
+
+msgid "Shared secret"
+msgstr "Секрет"
+
+msgid "Kept in the settings file on this computer."
+msgstr "Хранится в файле настроек на этом компьютере."
+
+msgid "Scrobbling"
+msgstr "Скробблинг"
+
+msgid "Approve Spotifast on the Last.fm page that opened, then press Finish."
+msgstr "Разреши доступ Spotifast на открывшейся странице Last.fm, затем нажми «Завершить»."
+
+msgid "Scrobbling as"
+msgstr "Скробблинг от имени"
+
+msgid "Not connected."
+msgstr "Не подключено."
+
+msgid "Disconnect"
+msgstr "Отключить"
+
+msgid "Finish"
+msgstr "Завершить"
+
+msgid "Connect"
+msgstr "Подключить"
+
+msgid "Get an API account"
+msgstr "Создать API-аккаунт"
+
+msgid "Profile name"
+msgstr "Имя профиля"
+
+msgid "Your stats.fm profile name or link. Its statistics show on the Stats page in the sidebar; the profile's statistics must be public."
+msgstr "Имя или ссылка на твой профиль stats.fm. Статистика появится на странице «Статистика» в боковой панели; в профиле она должна быть открытой."
+
+msgid "Show lyrics"
+msgstr "Показать текст"
+
+msgid "Hide lyrics"
+msgstr "Скрыть текст"
+
+msgid "Romanization"
+msgstr "Романизация"
+
+msgid "Translation"
+msgstr "Перевод"
+
+msgid "Stats"
+msgstr "Статистика"
+
+msgid "Connect stats.fm"
+msgstr "Подключи stats.fm"
+
+msgid "Type your stats.fm profile name in Settings to see your top songs, artists and albums here."
+msgstr "Укажи имя профиля stats.fm в настройках, чтобы видеть здесь свои топ-треки, исполнителей и альбомы."
+
+msgid "Open Settings"
+msgstr "Открыть настройки"
+
+msgid "All time"
+msgstr "За всё время"
+
+msgid "minutes listened"
+msgstr "минут прослушано"
+
+msgid "streams"
+msgstr "прослушиваний"
+
+msgid "different songs"
+msgstr "разных треков"
+
+msgid "different artists"
+msgstr "разных исполнителей"
+
+msgid "Top artists"
+msgstr "Топ исполнителей"
+
+msgid "Top albums"
+msgstr "Топ альбомов"
+
+msgid "Top songs"
+msgstr "Топ треков"
+
+msgid "Statistics from"
+msgstr "Статистика от"
+
+msgid "min"
+msgstr "мин"
+
 #~ msgid "Otherwise it installs the next time Spotifast starts."
 #~ msgstr "Иначе оно установится при следующем запуске Spotifast."
 

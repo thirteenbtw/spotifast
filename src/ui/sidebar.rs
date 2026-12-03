@@ -1129,6 +1129,24 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
     {
         app.actions.push(Action::FocusSearch);
     }
+    // Listening statistics, once a stats.fm profile is named in Settings.
+    if app
+        .settings
+        .statsfm_user
+        .as_deref()
+        .and_then(crate::statsfm::user_id)
+        .is_some()
+        && nav_row(
+            ui,
+            &palette,
+            Icon::TrendingUp,
+            &gettext(locale, "Stats"),
+            page == Page::Stats,
+        )
+        .clicked()
+    {
+        app.actions.push(Action::Open(Page::Stats));
+    }
     ui.add_space(10.0);
     ui.painter().hline(
         ui.max_rect().x_range().shrink(4.0),

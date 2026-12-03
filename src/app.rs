@@ -641,6 +641,10 @@ pub struct App {
     files: fastframe_file::Writer,
     /// Current track timing used to decide when a play counts.
     listening: Option<Listening>,
+    /// The stats.fm statistics shown, for `statsfm_for`'s profile and range.
+    pub statsfm: Loadable<crate::statsfm::Stats>,
+    pub statsfm_range: crate::statsfm::Range,
+    statsfm_for: Option<(String, crate::statsfm::Range)>,
     /// The Last.fm token waiting for approval in the browser.
     pub lastfm_token: Option<String>,
     /// The last thing that went wrong talking to Last.fm, for Settings.
@@ -1425,6 +1429,9 @@ impl App {
             plays,
             files: fastframe_file::Writer::new(),
             listening: None,
+            statsfm: Loadable::NotLoaded,
+            statsfm_range: Default::default(),
+            statsfm_for: None,
             lastfm_token: None,
             lastfm_problem: None,
             recents: crate::model::CursorList::default(),
@@ -3200,6 +3207,19 @@ impl App {
                         };
                     }
                 }
+                Event::StatsFm {
+                    user,
+                    range,
+                    result,
+                } => {
+                    // Only the answer for what is asked for now is shown.
+                    if self.statsfm_for.as_ref() == Some(&(user, range)) {
+                        self.statsfm = match result {
+                            Ok(stats) => Loadable::Loaded(stats),
+                            Err(error) => Loadable::Failed(error),
+                        };
+                    }
+                }
                 Event::LastFm(answer) => match answer {
                     crate::lastfm::Answer::Approve { token, url } => {
                         self.lastfm_token = Some(token);
@@ -3778,6 +3798,11 @@ impl App {
                 }
             }
             Page::Search => {}
+            Page::Stats => {
+                if !matches!(self.statsfm, Loadable::Loaded(_)) {
+                    self.load_stats(true);
+                }
+            }
             Page::LikedSongs => {
                 if !self.liked_songs.cache_checked {
                     self.ensure_liked_songs();
@@ -6662,6 +6687,7 @@ impl App {
                 }
             }
             Page::Search => {}
+            Page::Stats => self.load_stats(false),
             Page::LikedSongs => self.ensure_liked_songs(),
             Page::Albums => {
                 if self.network_reachable && !self.library.albums.loaded_once {
@@ -14237,6 +14263,11 @@ impl App {
                     )));
                 }
             }
+            Action::SetStatsRange(range) => {
+                self.statsfm_range = range;
+                self.load_stats(false);
+            }
+            Action::ReloadStats => self.load_stats(true),
             Action::LastFmDisconnect => {
                 self.settings.lastfm_session = None;
                 self.settings.lastfm_user = None;
@@ -15278,6 +15309,36 @@ impl App {
             .record(crate::history::played_track(&now), jiff::Timestamp::now());
         self.plays.save(&self.files, &self.dirs.history_file());
         self.rebuild_recents();
+    }
+
+    /// Reads the stats.fm statistics for the profile in Settings and the
+    /// chosen range, unless they are already shown or on their way;
+    /// `force` reads them again.
+    pub fn load_stats(&mut self, force: bool) {
+        let Some(user) = self
+            .settings
+            .statsfm_user
+            .as_deref()
+            .and_then(crate::statsfm::user_id)
+        else {
+            self.statsfm = Loadable::NotLoaded;
+            self.statsfm_for = None;
+            return;
+        };
+        let wanted = (user.clone(), self.statsfm_range);
+        let current = self.statsfm_for.as_ref() == Some(&wanted);
+        if current && !force && !matches!(self.statsfm, Loadable::Failed(_)) {
+            return;
+        }
+        if current && matches!(self.statsfm, Loadable::Loading) {
+            return;
+        }
+        self.statsfm_for = Some(wanted);
+        self.statsfm = Loadable::Loading;
+        self.backend.send(Command::StatsFm {
+            user,
+            range: self.statsfm_range,
+        });
     }
 
     /// The Last.fm API account from Settings, when both halves are set.

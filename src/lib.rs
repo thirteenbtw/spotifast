@@ -58,6 +58,7 @@ pub mod skin_previews;
 pub mod soloist;
 pub mod sonos;
 pub mod spicy_lyrics;
+pub mod statsfm;
 mod storage;
 pub mod system_fonts;
 pub mod terminate;

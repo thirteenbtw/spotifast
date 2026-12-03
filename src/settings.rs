@@ -342,6 +342,9 @@ pub struct Settings {
     pub lastfm_session: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lastfm_user: Option<String>,
+    /// The stats.fm profile whose statistics the Stats page shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub statsfm_user: Option<String>,
     /// The playing album's art docked large at the sidebar's bottom.
     pub art_expanded: bool,
     /// Use compact single-line rows without cover art in the sidebar.
@@ -546,6 +549,7 @@ impl Default for Settings {
             lastfm_secret: None,
             lastfm_session: None,
             lastfm_user: None,
+            statsfm_user: None,
             art_expanded: false,
             sidebar_compact: false,
             sidebar_grid: false,

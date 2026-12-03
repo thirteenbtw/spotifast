@@ -1408,6 +1408,44 @@ fn show_column(app: &mut App, ui: &mut egui::Ui) {
             });
         });
     }
+    let statsfm = "stats.fm".to_string();
+    let statsfm_rows = [RowText::new(
+        gettext(locale, "Profile name"),
+        gettext(
+            locale,
+            "Your stats.fm profile name or link. Its statistics show on the Stats page in the sidebar; the profile's statistics must be public.",
+        ),
+    )];
+    if section_matches(&needle, &statsfm, &statsfm_rows) {
+        any_visible = true;
+        section(ui, &palette, &statsfm, |ui| {
+            filtered_row(ui, &palette, &needle, &statsfm, &statsfm_rows[0], |ui| {
+                let mut name = app.settings.statsfm_user.clone().unwrap_or_default();
+                let response = Frame::new()
+                    .fill(palette.surface)
+                    .corner_radius(CornerRadius::same(6))
+                    .inner_margin(Margin::symmetric(10, 6))
+                    .show(ui, |ui| {
+                        widgets::text_edit(
+                            ui,
+                            app.locale,
+                            egui::TextEdit::singleline(&mut name)
+                                .id(egui::Id::new("statsfm-user"))
+                                .hint_text(egui::RichText::new("stats.fm/…").color(palette.dim))
+                                .font(theme::regular(13.0))
+                                .frame(egui::Frame::NONE)
+                                .desired_width(200.0),
+                        )
+                    })
+                    .inner;
+                if response.changed() {
+                    let trimmed = name.trim().to_string();
+                    app.settings.statsfm_user = (!trimmed.is_empty()).then_some(trimmed);
+                    changed = true;
+                }
+            });
+        });
+    }
     let lastfm = "Last.fm".to_string();
     let connected_as = app.settings.lastfm_user.clone();
     let lastfm_rows = [

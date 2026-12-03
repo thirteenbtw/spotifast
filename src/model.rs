@@ -127,6 +127,8 @@ pub enum Page {
     Radio(String),
     Queue,
     Settings,
+    /// Listening statistics from stats.fm.
+    Stats,
 }
 
 impl Page {
@@ -148,6 +150,7 @@ impl Page {
             Page::Radio(seed) => format!("radio:{seed}"),
             Page::Queue => "queue".into(),
             Page::Settings => "settings".into(),
+            Page::Stats => "stats".into(),
         }
     }
 
@@ -164,6 +167,7 @@ impl Page {
             "episodes" => Page::Episodes,
             "queue" => Page::Queue,
             "settings" => Page::Settings,
+            "stats" => Page::Stats,
             other => {
                 let (kind, id) = other.split_once(':')?;
                 match kind {
@@ -1375,6 +1379,10 @@ pub enum Action {
     LastFmFinish,
     /// Forget the Last.fm session.
     LastFmDisconnect,
+    /// Show the stats.fm statistics over another range.
+    SetStatsRange(crate::statsfm::Range),
+    /// Read the stats.fm statistics again.
+    ReloadStats,
     ToggleQueuePanel,
     ToggleLyricsPanel,
     /// Show or hide what friends are listening to, in the right panel.
