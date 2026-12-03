@@ -481,6 +481,7 @@ fastframe_icons::icons! {
         HeartFilled => "heart-filled",
         House => "house",
         Info => lucide "info",
+        Languages => "languages",
         Laptop => "laptop",
         Library => "library",
         LayoutGrid => "layout-grid",

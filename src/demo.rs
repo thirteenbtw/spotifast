@@ -877,6 +877,15 @@ fn sample_lyrics() -> crate::lyrics::Lyrics {
             .map(|(at_ms, text)| crate::lyrics::Line {
                 at_ms: Some(*at_ms),
                 text: (*text).to_string(),
+                // A few lines show what richer syncs carry: a translation, a
+                // romanisation, a second singer, and an early end that
+                // leaves an instrumental stretch before the next line.
+                translation: (*at_ms == 72_500)
+                    .then(|| "Y un mapa que solo muestra el camino de vuelta".to_string()),
+                romanized: (*at_ms == 66_000)
+                    .then(|| "Wi refuto za shiti wizu za tanku hāfu furu".to_string()),
+                opposite: matches!(*at_ms, 92_000 | 98_500),
+                end_ms: (*at_ms == 79_000).then_some(80_500),
                 ..Default::default()
             })
             .collect(),

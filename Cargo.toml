@@ -190,7 +190,8 @@ sha2 = "0.10"
 # Stops a Soloist that an earlier run left holding its data directory
 # (`soloist/mod.rs`). Already in the tree through librespot, same features.
 sysinfo = { version = "0.36", default-features = false, features = ["system"] }
-# Spotify names a Cast device by the MD5 of its friendly name (`cast.rs`).
+# Spotify names a Cast device by the MD5 of its friendly name (`cast.rs`),
+# and Last.fm signs its calls with MD5 (`lastfm.rs`).
 md-5 = "0.10"
 # Cast v2 runs over TLS with a certificate from Google's device CA, which
 # needs a custom verifier (`cast.rs`). Already in the tree through reqwest.

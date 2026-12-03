@@ -1408,6 +1408,119 @@ fn show_column(app: &mut App, ui: &mut egui::Ui) {
             });
         });
     }
+    let lastfm = "Last.fm".to_string();
+    let connected_as = app.settings.lastfm_user.clone();
+    let lastfm_rows = [
+        RowText::new(
+            gettext(locale, "API key"),
+            gettext(
+                locale,
+                "Scrobble what you play here. Create an API account at last.fm/api/account/create and paste its key and shared secret.",
+            ),
+        ),
+        RowText::new(
+            gettext(locale, "Shared secret"),
+            gettext(locale, "Kept in the settings file on this computer."),
+        ),
+        RowText::new(
+            gettext(locale, "Scrobbling"),
+            match (&connected_as, &app.lastfm_problem, &app.lastfm_token) {
+                (_, Some(problem), _) => problem.clone(),
+                (_, None, Some(_)) => gettext(
+                    locale,
+                    "Approve Spotifast on the Last.fm page that opened, then press Finish.",
+                )
+                .to_string(),
+                (Some(user), None, None) => format!(
+                    "{} {user}",
+                    gettext(locale, "Scrobbling as")
+                ),
+                (None, None, None) => gettext(locale, "Not connected.").to_string(),
+            },
+        ),
+    ];
+    if section_matches(&needle, &lastfm, &lastfm_rows) {
+        any_visible = true;
+        section(ui, &palette, &lastfm, |ui| {
+            let secret_field = |ui: &mut egui::Ui,
+                                value: &mut Option<String>,
+                                id: &str,
+                                hint: &str,
+                                password: bool|
+             -> bool {
+                let mut text = value.clone().unwrap_or_default();
+                let response = Frame::new()
+                    .fill(palette.surface)
+                    .corner_radius(CornerRadius::same(6))
+                    .inner_margin(Margin::symmetric(10, 6))
+                    .show(ui, |ui| {
+                        widgets::text_edit(
+                            ui,
+                            locale,
+                            egui::TextEdit::singleline(&mut text)
+                                .id(egui::Id::new(id))
+                                .password(password)
+                                .hint_text(egui::RichText::new(hint).color(palette.dim))
+                                .font(theme::regular(13.0))
+                                .frame(egui::Frame::NONE)
+                                .desired_width(200.0),
+                        )
+                    })
+                    .inner;
+                if response.changed() {
+                    let trimmed = text.trim().to_string();
+                    *value = (!trimmed.is_empty()).then_some(trimmed);
+                    return true;
+                }
+                false
+            };
+            filtered_row(ui, &palette, &needle, &lastfm, &lastfm_rows[0], |ui| {
+                if secret_field(ui, &mut app.settings.lastfm_key, "lastfm-key", "API key", false) {
+                    changed = true;
+                }
+            });
+            filtered_row(ui, &palette, &needle, &lastfm, &lastfm_rows[1], |ui| {
+                if secret_field(
+                    ui,
+                    &mut app.settings.lastfm_secret,
+                    "lastfm-secret",
+                    "Shared secret",
+                    true,
+                ) {
+                    changed = true;
+                }
+            });
+            filtered_row(ui, &palette, &needle, &lastfm, &lastfm_rows[2], |ui| {
+                ui.horizontal(|ui| {
+                    if app.settings.lastfm_session.is_some() {
+                        if theme::pill_button(ui, &palette, &gettext(locale, "Disconnect"), false)
+                            .clicked()
+                        {
+                            app.actions.push(Action::LastFmDisconnect);
+                        }
+                    } else if app.lastfm_token.is_some() {
+                        if theme::pill_button(ui, &palette, &gettext(locale, "Finish"), true)
+                            .clicked()
+                        {
+                            app.actions.push(Action::LastFmFinish);
+                        }
+                    } else if theme::pill_button(ui, &palette, &gettext(locale, "Connect"), true)
+                        .clicked()
+                    {
+                        app.actions.push(Action::LastFmConnect);
+                    }
+                    if app.settings.lastfm_session.is_none()
+                        && theme::pill_button(ui, &palette, &gettext(locale, "Get an API account"), false)
+                            .clicked()
+                    {
+                        app.actions.push(Action::OpenUrl(
+                            "https://www.last.fm/api/account/create".into(),
+                        ));
+                    }
+                });
+            });
+        });
+    }
     if section_matches(&needle, &appearance, &appearance_rows) {
         any_visible = true;
         section(ui, &palette, &appearance, |ui| {

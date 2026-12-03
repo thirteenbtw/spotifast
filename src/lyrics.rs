@@ -57,6 +57,16 @@ pub struct Line {
     /// beneath it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub background: Vec<Word>,
+    /// When the line ends, when the source says; a long gap before the
+    /// next line is an interlude.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_ms: Option<u32>,
+    /// The line in Latin letters, for scripts many readers cannot sound out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub romanized: Option<String>,
+    /// The line translated, when the source has a translation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translation: Option<String>,
     /// A second singer's line, drawn against the other edge.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub opposite: bool,

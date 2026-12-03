@@ -370,6 +370,10 @@ struct Listening {
     listened: std::time::Duration,
     playing_since: Option<Instant>,
     recorded: bool,
+    /// When the song started, for its Last.fm scrobble.
+    started: i64,
+    /// Whether Last.fm has had this play's scrobble.
+    scrobbled: bool,
 }
 
 /// Where the play counts of one album or artist stand.
@@ -637,6 +641,10 @@ pub struct App {
     files: fastframe_file::Writer,
     /// Current track timing used to decide when a play counts.
     listening: Option<Listening>,
+    /// The Last.fm token waiting for approval in the browser.
+    pub lastfm_token: Option<String>,
+    /// The last thing that went wrong talking to Last.fm, for Settings.
+    pub lastfm_problem: Option<String>,
     pub recents: crate::model::CursorList<crate::api::models::PlayHistory>,
     /// The Recent tab's rows: what was played here and what
     /// Spotify knows of the other devices, as one list. Rebuilt when
@@ -1417,6 +1425,8 @@ impl App {
             plays,
             files: fastframe_file::Writer::new(),
             listening: None,
+            lastfm_token: None,
+            lastfm_problem: None,
             recents: crate::model::CursorList::default(),
             recents_view: std::sync::Arc::from([]),
             recents_generation: 0,
@@ -3190,6 +3200,22 @@ impl App {
                         };
                     }
                 }
+                Event::LastFm(answer) => match answer {
+                    crate::lastfm::Answer::Approve { token, url } => {
+                        self.lastfm_token = Some(token);
+                        self.actions.push(Action::OpenUrl(url));
+                    }
+                    crate::lastfm::Answer::Connected { user, session } => {
+                        self.settings.lastfm_session = Some(session);
+                        self.settings.lastfm_user = Some(user);
+                        self.lastfm_token = None;
+                        self.lastfm_problem = None;
+                        self.mark_settings_dirty();
+                    }
+                    crate::lastfm::Answer::Failed(problem) => {
+                        self.lastfm_problem = Some(problem);
+                    }
+                },
                 Event::PlaylistCache {
                     account_id,
                     id,
@@ -14191,6 +14217,33 @@ impl App {
                     }
                 });
             }
+            Action::LastFmConnect => {
+                self.lastfm_problem = None;
+                match self.last_fm_app() {
+                    Some(app) => self
+                        .backend
+                        .send(Command::LastFm(Box::new(crate::lastfm::Request::Connect(app)))),
+                    None => {
+                        self.lastfm_problem =
+                            Some("Paste the Last.fm API key and shared secret first.".into());
+                    }
+                }
+            }
+            Action::LastFmFinish => {
+                if let (Some(app), Some(token)) = (self.last_fm_app(), self.lastfm_token.clone()) {
+                    self.lastfm_problem = None;
+                    self.backend.send(Command::LastFm(Box::new(
+                        crate::lastfm::Request::Finish { app, token },
+                    )));
+                }
+            }
+            Action::LastFmDisconnect => {
+                self.settings.lastfm_session = None;
+                self.settings.lastfm_user = None;
+                self.lastfm_token = None;
+                self.lastfm_problem = None;
+                self.mark_settings_dirty();
+            }
             Action::ClearPlayHistory => {
                 self.storage_usage.invalidate();
                 self.plays.clear();
@@ -15180,7 +15233,10 @@ impl App {
                     listened: std::time::Duration::ZERO,
                     playing_since: now.playing.then(Instant::now),
                     recorded: false,
+                    started: jiff::Timestamp::now().as_second(),
+                    scrobbled: false,
                 });
+                self.tell_last_fm(&now, None);
                 return;
             }
         };
@@ -15193,14 +15249,27 @@ impl App {
             (true, None) => listening.playing_since = Some(Instant::now()),
             _ => {}
         }
-        if listening.recorded {
-            return;
-        }
         let listened = listening.listened
             + listening
                 .playing_since
                 .map(|since| since.elapsed())
                 .unwrap_or_default();
+        if !listening.scrobbled
+            && crate::lastfm::scrobbles(
+                std::time::Duration::from_millis(u64::from(now.duration_ms)),
+                listened,
+            )
+        {
+            listening.scrobbled = true;
+            let started = listening.started;
+            self.tell_last_fm(&now, Some(started));
+        }
+        let Some(listening) = self.listening.as_mut() else {
+            return;
+        };
+        if listening.recorded {
+            return;
+        }
         if listened < crate::history::counts_after(now.duration_ms) {
             return;
         }
@@ -15209,6 +15278,57 @@ impl App {
             .record(crate::history::played_track(&now), jiff::Timestamp::now());
         self.plays.save(&self.files, &self.dirs.history_file());
         self.rebuild_recents();
+    }
+
+    /// The Last.fm API account from Settings, when both halves are set.
+    fn last_fm_app(&self) -> Option<crate::lastfm::App> {
+        let field = |value: &Option<String>| {
+            value
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string)
+        };
+        Some(crate::lastfm::App {
+            key: field(&self.settings.lastfm_key)?,
+            secret: field(&self.settings.lastfm_secret)?,
+        })
+    }
+
+    /// Tells Last.fm about the song `now`: that it is playing, or with
+    /// `started`, that it has played long enough to scrobble. Podcasts and
+    /// songs without an artist are not reported.
+    fn tell_last_fm(&mut self, now: &NowPlaying, started: Option<i64>) {
+        let (Some(app), Some(session)) = (self.last_fm_app(), self.settings.lastfm_session.clone())
+        else {
+            return;
+        };
+        let Some(artist) = now.artists.first().map(|artist| artist.name.clone()) else {
+            return;
+        };
+        if now.is_episode || now.title.is_empty() {
+            return;
+        }
+        let track = crate::lastfm::Track {
+            artist,
+            title: now.title.clone(),
+            album: now.album_name.clone(),
+            duration_ms: now.duration_ms,
+        };
+        let request = match started {
+            None => crate::lastfm::Request::NowPlaying {
+                app,
+                session,
+                track,
+            },
+            Some(started) => crate::lastfm::Request::Scrobble {
+                app,
+                session,
+                track,
+                started,
+            },
+        };
+        self.backend.send(Command::LastFm(Box::new(request)));
     }
 
     /// Puts Spotifast in the Dock or takes it out, as Settings asks, on a

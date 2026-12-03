@@ -1369,6 +1369,12 @@ pub enum Action {
     /// audio. Unlike [`Action::ToggleDevicesPopup`] it never closes it.
     PlayOnAnotherDevice,
     ToggleSidebar,
+    /// Start connecting Last.fm with the key and secret in Settings.
+    LastFmConnect,
+    /// Finish connecting once its page has been approved in the browser.
+    LastFmFinish,
+    /// Forget the Last.fm session.
+    LastFmDisconnect,
     ToggleQueuePanel,
     ToggleLyricsPanel,
     /// Show or hide what friends are listening to, in the right panel.

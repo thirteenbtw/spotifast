@@ -331,6 +331,17 @@ pub struct Settings {
     /// `SPICY_LYRICS_KEY` environment variable is used when this is empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spicy_lyrics_key: Option<String>,
+    /// The Last.fm API account's key and shared secret, for scrobbling.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lastfm_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lastfm_secret: Option<String>,
+    /// The Last.fm session once connected, and whose it is. The session key
+    /// does not expire; disconnecting forgets it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lastfm_session: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lastfm_user: Option<String>,
     /// The playing album's art docked large at the sidebar's bottom.
     pub art_expanded: bool,
     /// Use compact single-line rows without cover art in the sidebar.
@@ -531,6 +542,10 @@ impl Default for Settings {
             sidebar_visible: true,
             sidebar_autohide: false,
             spicy_lyrics_key: None,
+            lastfm_key: None,
+            lastfm_secret: None,
+            lastfm_session: None,
+            lastfm_user: None,
             art_expanded: false,
             sidebar_compact: false,
             sidebar_grid: false,

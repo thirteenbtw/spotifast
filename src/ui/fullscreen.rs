@@ -476,7 +476,9 @@ fn volume(app: &mut App, ui: &mut egui::Ui, cover: Rect, y: f32, now: &crate::ap
     }
 }
 
-/// The pill in the bottom-right corner: the lyrics and the queue.
+/// The pill in the bottom-right corner: the lyrics, romanisation and
+/// translation (when the song's lyrics carry them) and the queue. A button
+/// that is on sits on a white disc.
 pub(super) fn corner(app: &mut App, ui: &mut egui::Ui, rect: Rect, idle: bool) {
     let ctx = ui.ctx().clone();
     let fade = ctx.animate_bool_with_time(
@@ -484,11 +486,37 @@ pub(super) fn corner(app: &mut App, ui: &mut egui::Ui, rect: Rect, idle: bool) {
         !idle,
         crate::motion::seconds(&ctx, FADE_SECONDS),
     );
+    let locale = app.locale;
+    let hidden = lyrics_hidden(&ctx);
+    let mut extras = super::lyrics::Extras::of(&ctx);
+    let (has_romanized, has_translation) = match &app.lyrics {
+        crate::model::Loadable::Loaded(Some(lyrics)) => (
+            lyrics.lines.iter().any(|line| line.romanized.is_some()),
+            lyrics.lines.iter().any(|line| line.translation.is_some()),
+        ),
+        _ => (false, false),
+    };
+    #[derive(Clone, Copy)]
+    enum Button {
+        Lyrics,
+        Romanized,
+        Translated,
+        Queue,
+    }
+    let mut buttons = vec![(Button::Lyrics, Icon::MessageSquareText, !hidden)];
+    if has_romanized && !hidden {
+        buttons.push((Button::Romanized, Icon::Languages, extras.romanized));
+    }
+    if has_translation && !hidden {
+        buttons.push((Button::Translated, Icon::Globe, extras.translated));
+    }
+    buttons.push((Button::Queue, Icon::ListMusic, app.show_queue_panel));
     let size = 18.0;
     let step = 46.0;
+    let count = buttons.len() as f32;
     let pill = Rect::from_min_size(
-        pos2(rect.right() - 32.0 - step * 2.0, rect.bottom() - 32.0 - 46.0),
-        vec2(step * 2.0, 46.0),
+        pos2(rect.right() - 32.0 - step * count, rect.bottom() - 32.0 - 46.0),
+        vec2(step * count, 46.0),
     );
     if fade > 0.0 {
         ui.painter().rect_filled(
@@ -497,57 +525,37 @@ pub(super) fn corner(app: &mut App, ui: &mut egui::Ui, rect: Rect, idle: bool) {
             Color32::from_black_alpha((70.0 * fade) as u8),
         );
     }
-    let hidden = lyrics_hidden(&ctx);
-    let lyrics_at = pos2(pill.left() + step / 2.0, pill.center().y);
-    if !hidden && fade > 0.0 {
-        ui.painter().circle_filled(
-            lyrics_at,
-            18.0,
-            Color32::from_white_alpha((200.0 * fade) as u8),
-        );
-    }
-    if glyph_button(
-        ui,
-        egui::Id::new("fullscreen-corner-lyrics"),
-        Icon::MessageSquareText,
-        lyrics_at,
-        size,
-        if hidden {
-            Color32::WHITE
-        } else {
-            Color32::from_gray(30)
-        },
-        fade,
-        &gettext(app.locale, if hidden { "Show lyrics" } else { "Hide lyrics" }),
-    )
-    .clicked()
-    {
-        toggle_lyrics(&ctx);
-    }
-    let queue_at = pos2(pill.left() + step * 1.5, pill.center().y);
-    if app.show_queue_panel && fade > 0.0 {
-        ui.painter().circle_filled(
-            queue_at,
-            18.0,
-            Color32::from_white_alpha((200.0 * fade) as u8),
-        );
-    }
-    if glyph_button(
-        ui,
-        egui::Id::new("fullscreen-corner-queue"),
-        Icon::ListMusic,
-        queue_at,
-        size,
-        if app.show_queue_panel {
+    for (index, (button, icon, on)) in buttons.into_iter().enumerate() {
+        let at = pos2(pill.left() + step * (index as f32 + 0.5), pill.center().y);
+        if on && fade > 0.0 {
+            ui.painter()
+                .circle_filled(at, 18.0, Color32::from_white_alpha((200.0 * fade) as u8));
+        }
+        let tooltip = match button {
+            Button::Lyrics => gettext(locale, if hidden { "Show lyrics" } else { "Hide lyrics" }),
+            Button::Romanized => gettext(locale, "Romanization"),
+            Button::Translated => gettext(locale, "Translation"),
+            Button::Queue => gettext(locale, "Queue"),
+        };
+        let color = if on {
             Color32::from_gray(30)
         } else {
             Color32::WHITE
-        },
-        fade,
-        &gettext(app.locale, "Queue"),
-    )
-    .clicked()
-    {
-        app.actions.push(Action::ToggleQueuePanel);
+        };
+        let id = egui::Id::new("fullscreen-corner").with(button as u8);
+        if glyph_button(ui, id, icon, at, size, color, fade, &tooltip).clicked() {
+            match button {
+                Button::Lyrics => toggle_lyrics(&ctx),
+                Button::Romanized => {
+                    extras.romanized = !extras.romanized;
+                    extras.store(&ctx);
+                }
+                Button::Translated => {
+                    extras.translated = !extras.translated;
+                    extras.store(&ctx);
+                }
+                Button::Queue => app.actions.push(Action::ToggleQueuePanel),
+            }
+        }
     }
 }

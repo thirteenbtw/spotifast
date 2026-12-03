@@ -54,7 +54,7 @@ pub async fn fetch(
     uri: &str,
 ) -> Option<Lyrics> {
     let id = uri.strip_prefix("spotify:track:")?;
-    let path = cache_dir.join(format!("spicy-v2-{id}.json"));
+    let path = cache_dir.join(format!("spicy-v3-{id}.json"));
     // The API's terms: nothing it sent may be kept past 30 days, so an
     // older answer is thrown away and asked for again.
     if older_than(&path, MAX_CACHE_AGE) {
@@ -149,6 +149,49 @@ fn joined_text(words: &[Word]) -> String {
     out
 }
 
+/// A group's romanisation: its own when the source gives one, otherwise its
+/// syllables' joined as their romanised words run.
+fn romanized(group: &Value) -> Option<String> {
+    if let Some(whole) = text(group.get("TransliteratedText")).filter(|t| !t.trim().is_empty()) {
+        return Some(whole.trim().to_string());
+    }
+    let syllables = group.get("Syllables")?.as_array()?;
+    let mut out = String::new();
+    let mut any = false;
+    for (index, syllable) in syllables.iter().enumerate() {
+        let Some(piece) = text(syllable.get("TransliteratedText")) else {
+            continue;
+        };
+        any = true;
+        out.push_str(piece);
+        let joined = syllable
+            .get("TransliteratedIsPartOfWord")
+            .or_else(|| syllable.get("IsPartOfWord"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if !joined && index + 1 < syllables.len() {
+            out.push(' ');
+        }
+    }
+    (any && !out.trim().is_empty()).then(|| out.trim().to_string())
+}
+
+/// A translation the element carries, when it has a non-empty one.
+fn translated(element: &Value) -> Option<String> {
+    text(element.get("TranslatedText"))
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_string)
+}
+
+/// A romanisation the element carries whole, when it has a non-empty one.
+fn romanized_whole(element: &Value) -> Option<String> {
+    text(element.get("TransliteratedText"))
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_string)
+}
+
 fn person(value: Option<&Value>) -> Option<Person> {
     let value = value?;
     Some(Person {
@@ -201,11 +244,17 @@ pub fn parse(json: &Value) -> Option<Lyrics> {
                     background.extend(syllables(group));
                 }
                 let at_ms = ms(lead.get("StartTime")).or(Some(words[0].start_ms));
+                let end_ms = ms(lead.get("EndTime"))
+                    .or_else(|| words.iter().map(|word| word.end_ms).max())
+                    .max(background.iter().map(|word| word.end_ms).max());
                 lines.push(Line {
                     at_ms,
                     text: joined_text(&words),
                     words,
                     background,
+                    end_ms,
+                    romanized: romanized(lead),
+                    translation: translated(lead).or_else(|| translated(line)),
                     opposite: line
                         .get("OppositeAligned")
                         .and_then(Value::as_bool)
@@ -220,7 +269,10 @@ pub fn parse(json: &Value) -> Option<Lyrics> {
                 };
                 lines.push(Line {
                     at_ms: ms(line.get("StartTime")),
+                    end_ms: ms(line.get("EndTime")),
                     text: words.to_string(),
+                    romanized: romanized_whole(line),
+                    translation: translated(line),
                     opposite: line
                         .get("OppositeAligned")
                         .and_then(Value::as_bool)
@@ -234,6 +286,8 @@ pub fn parse(json: &Value) -> Option<Lyrics> {
                 if let Some(words) = text(line.get("Text")) {
                     lines.push(Line {
                         text: words.to_string(),
+                        romanized: romanized_whole(line),
+                        translation: translated(line),
                         ..Default::default()
                     });
                 }
@@ -320,6 +374,30 @@ mod tests {
         let lyrics = parse(&plain).unwrap();
         assert!(!lyrics.synced);
         assert_eq!(lyrics.credit.unwrap().provider, "Apple Music");
+    }
+
+    #[test]
+    fn romanisation_translation_and_end_times_are_kept() {
+        let json = serde_json::json!({"Body": {"Type": "Syllable", "source": "apple_music",
+            "Content": [{"Type": "Vocal",
+                "Lead": {"StartTime": 1.0, "EndTime": 2.5, "TranslatedText": "Hello",
+                    "Syllables": [
+                        {"Text": "こん", "StartTime": 1.0, "EndTime": 1.5, "IsPartOfWord": true,
+                         "TransliteratedText": "kon", "TransliteratedIsPartOfWord": true},
+                        {"Text": "にちは", "StartTime": 1.5, "EndTime": 2.5,
+                         "TransliteratedText": "nichiwa"}
+                    ]}}]}});
+        let line = &parse(&json).unwrap().lines[0];
+        assert_eq!(line.romanized.as_deref(), Some("konnichiwa"));
+        assert_eq!(line.translation.as_deref(), Some("Hello"));
+        assert_eq!(line.end_ms, Some(2500));
+        let lines = serde_json::json!({"Body": {"Type": "Line", "source": "spotify",
+            "Content": [{"Type": "Vocal", "Text": "A", "StartTime": 1.0, "EndTime": 4.0,
+                "TransliteratedText": "a", "TranslatedText": "Ah"}]}});
+        let line = &parse(&lines).unwrap().lines[0];
+        assert_eq!(line.end_ms, Some(4000));
+        assert_eq!(line.romanized.as_deref(), Some("a"));
+        assert_eq!(line.translation.as_deref(), Some("Ah"));
     }
 
     #[test]

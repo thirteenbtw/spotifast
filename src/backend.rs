@@ -895,6 +895,8 @@ pub enum Command {
     },
     /// The words of a track, from LRCLIB.
     Lyrics(Box<LyricsRequest>),
+    /// Connect to Last.fm, or report a play to it.
+    LastFm(Box<crate::lastfm::Request>),
     /// The account's playlist tree, folders and all, from the session.
     Rootlist,
     /// Internal: a rootlist read completed for this signed-in session.
@@ -1117,6 +1119,8 @@ pub enum Event {
         uri: String,
         result: Result<Option<crate::lyrics::Lyrics>, String>,
     },
+    /// Last.fm answered a request the app needs to hear about.
+    LastFm(crate::lastfm::Answer),
     /// The account's playlist tree, folders and all, and which of its
     /// playlists take songs from this account.
     Rootlist {
@@ -2821,6 +2825,7 @@ impl Worker {
                     });
                 }
                 Command::Lyrics(request) => self.fetch_lyrics(*request),
+                Command::LastFm(request) => self.last_fm(*request),
                 Command::Rootlist => self.fetch_rootlist(),
                 Command::RootlistFinished { generation, result } => {
                     self.on_rootlist_finished(generation, result);
@@ -4920,6 +4925,24 @@ impl Worker {
             result,
         });
         self.start_album_type_lookup();
+    }
+
+    /// Talks to Last.fm off the UI thread; only answers the app needs, such
+    /// as a finished sign-in or a failure, come back as events.
+    fn last_fm(&self, request: crate::lastfm::Request) {
+        let http = self.http.client();
+        let events = self.events.clone();
+        let waker = self.waker.clone();
+        tokio::spawn(async move {
+            let answer = match http {
+                Ok(http) => crate::lastfm::run(&http, request).await,
+                Err(error) => Some(crate::lastfm::Answer::Failed(error)),
+            };
+            if let Some(answer) = answer {
+                let _ = events.send(Event::LastFm(answer));
+                waker.wake();
+            }
+        });
     }
 
     fn fetch_lyrics(&self, request: LyricsRequest) {
