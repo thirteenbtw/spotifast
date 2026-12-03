@@ -726,7 +726,7 @@ fn background(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
 /// How much of its light the backdrop keeps at the top of the view and at
 /// the bottom. It darkens downwards, so the words and the player bar read
 /// over any cover.
-const BACKDROP_LIGHT: [f32; 2] = [0.86, 0.8];
+const BACKDROP_LIGHT: [f32; 2] = [0.74, 0.66];
 
 /// The tint of the blurred art before anything darkens it.
 const BACKDROP_ART: u8 = 180;
@@ -962,9 +962,23 @@ fn sweep_galley(
 
 /// `galley` drawn at `at` with `opacity`, and softened by `soft` points: a
 /// few faint copies around it stand in for a blur, which egui has none of.
-fn soft_text(ui: &egui::Ui, at: egui::Pos2, galley: std::sync::Arc<egui::Galley>, soft: f32, opacity: f32) {
+/// `shadow` is how much of the dark shadow under sharp words shows: it comes
+/// in as the line lights up, so quiet words never look smudged.
+fn soft_text(
+    ui: &egui::Ui,
+    at: egui::Pos2,
+    galley: std::sync::Arc<egui::Galley>,
+    soft: f32,
+    opacity: f32,
+    shadow: f32,
+) {
     let mut painter = ui.painter().clone();
     if soft < 0.3 {
+        // A soft dark shadow keeps sharp white words clear of a bright cover.
+        painter.set_opacity(opacity * 0.3 * shadow);
+        for offset in [vec2(0.0, 2.0), vec2(0.0, 3.0), vec2(1.0, 2.5), vec2(-1.0, 2.5)] {
+            painter.galley_with_override_text_color(at + offset, galley.clone(), Color32::BLACK);
+        }
         painter.set_opacity(opacity);
         painter.galley(at, galley, Color32::WHITE);
         return;
@@ -1091,7 +1105,7 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
     // white as it is sung, the others stay quiet, fainter and softer the
     // further they are from it. A line takes 300 ms to light up or fade.
     let sung = Color32::WHITE;
-    let unsung = Color32::from_white_alpha(115);
+    let unsung = Color32::from_white_alpha(70);
     ui.spacing_mut().scroll.fade.strength = 0.0;
     egui::ScrollArea::vertical()
         .id_salt(("fullscreen-lyrics-scroll", &now.uri))
@@ -1137,7 +1151,13 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                     (true, None) => (index + 1) as f32,
                     (false, _) => 0.0,
                 };
-                let faint = (1.0 - 0.13 * distance).clamp(0.35, 1.0);
+                // The sung line at full strength, its neighbours clearly
+                // quieter, so the eye finds it at once.
+                let faint = if distance == 0.0 {
+                    1.0
+                } else {
+                    (0.75 - 0.1 * distance).clamp(0.3, 0.75)
+                };
                 let soft = (distance * 0.9).min(4.0);
                 // A timed line with no words is the band playing on.
                 let text = if line.text.is_empty() && lyrics.synced {
@@ -1178,10 +1198,10 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                     .clamp(0.0, 1.0);
                 let opacity = faint * edge * edge * (3.0 - 2.0 * edge);
                 if ui.is_rect_visible(rect) && opacity > 0.0 {
-                    soft_text(ui, rect.min, galley.clone(), soft, opacity);
+                    soft_text(ui, rect.min, galley.clone(), soft, opacity, lit);
                     if let Some(extra) = background {
                         let at = pos2(rect.left(), rect.top() + galley.size().y + 2.0);
-                        soft_text(ui, at, extra, soft, opacity);
+                        soft_text(ui, at, extra, soft, opacity, lit);
                     }
                 }
                 if lyrics.synced
@@ -1381,10 +1401,10 @@ mod tests {
         // This build keeps the backdrop brighter, nearer the cover's colours.
         let (tint, veil) = super::backdrop_layers(Some(true));
         let art = |light: f32| (180.0 * light).round() as u8;
-        assert_eq!(tint, Some([art(0.86), art(0.8)]));
-        assert_eq!(tint, Some([155, 144]));
+        assert_eq!(tint, Some([art(0.74), art(0.66)]));
+        assert_eq!(tint, Some([133, 119]));
         assert_eq!(veil, None, "art that fills its picture needs no black");
-        assert_eq!(super::backdrop_layers(None), (None, Some([36, 51])));
+        assert_eq!(super::backdrop_layers(None), (None, Some([66, 87])));
     }
 
     /// A cover with see-through parts shows the window through them, and
@@ -1394,10 +1414,10 @@ mod tests {
     fn a_see_through_cover_keeps_the_black_over_it() {
         let (tint, veil) = super::backdrop_layers(Some(false));
         assert_eq!(tint, Some([180, 180]));
-        assert_eq!(veil, Some([36, 51]));
+        assert_eq!(veil, Some([66, 87]));
         let under = |veil: u8| (180.0 * (1.0 - f32::from(veil) / 255.0)).round() as u8;
         let (whole, _) = super::backdrop_layers(Some(true));
-        assert_eq!(whole, Some([under(36), under(51)]));
+        assert_eq!(whole, Some([under(66), under(87)]));
     }
 
     #[test]
