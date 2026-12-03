@@ -886,6 +886,20 @@ fn sample_lyrics() -> crate::lyrics::Lyrics {
                     .then(|| "Wi refuto za shiti wizu za tanku hāfu furu".to_string()),
                 opposite: matches!(*at_ms, 92_000 | 98_500),
                 end_ms: (*at_ms == 79_000).then_some(80_500),
+                // One line is word-synced, to show the fill and the hop.
+                words: if *at_ms == 85_500 {
+                    text.split(' ')
+                        .enumerate()
+                        .map(|(index, word)| crate::lyrics::Word {
+                            start_ms: 85_500 + index as u32 * 700,
+                            end_ms: 85_500 + (index as u32 + 1) * 700,
+                            text: word.to_string(),
+                            joined: false,
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                },
                 ..Default::default()
             })
             .collect(),

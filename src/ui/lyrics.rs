@@ -744,7 +744,7 @@ fn background(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
 /// How much of its light the backdrop keeps at the top of the view and at
 /// the bottom. It darkens downwards, so the words and the player bar read
 /// over any cover.
-const BACKDROP_LIGHT: [f32; 2] = [0.74, 0.66];
+const BACKDROP_LIGHT: [f32; 2] = [0.86, 0.8];
 
 /// The tint of the blurred art before anything darkens it.
 const BACKDROP_ART: u8 = 180;
@@ -1054,6 +1054,10 @@ fn sweep_galley(
 ) -> std::sync::Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::default();
     job.wrap.max_width = wrap;
+    // How far each letter of the job hops up: a letter rises while it is
+    // being sung and settles back once it has been.
+    let hop = font.size * LETTER_HOP;
+    let mut lifts = Vec::new();
     let last = words.len().saturating_sub(1);
     for (index, word) in words.iter().enumerate() {
         let filled = word.sung(position_ms) * lit;
@@ -1066,41 +1070,69 @@ fn sweep_galley(
                 0.0,
                 egui::TextFormat::simple(font.clone(), blend(unsung, sung, t)),
             );
+            lifts.push((t * std::f32::consts::PI).sin() * hop * lit);
         }
         if !word.joined && index < last {
             let color = if filled >= 1.0 { sung } else { unsung };
             job.append(" ", 0.0, egui::TextFormat::simple(font.clone(), color));
+            lifts.push(0.0);
         }
     }
-    ui.fonts_mut(|fonts| fonts.layout_job(job))
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    if lifts.iter().any(|lift| *lift > 0.05) {
+        hop_letters(galley, &lifts)
+    } else {
+        galley
+    }
+}
+
+/// How high a letter hops as it is sung, as a share of the font size.
+const LETTER_HOP: f32 = 0.07;
+
+/// `galley` with each letter raised by its entry in `lifts`, one per
+/// character of the galley's text. The letters' drawn quads move with
+/// them; nothing is laid out again.
+fn hop_letters(mut galley: std::sync::Arc<egui::Galley>, lifts: &[f32]) -> std::sync::Arc<egui::Galley> {
+    let chars: Vec<char> = galley.job.text.chars().collect();
+    let mut cursor = 0;
+    let galley_mut = std::sync::Arc::make_mut(&mut galley);
+    for placed in &mut galley_mut.rows {
+        let row = std::sync::Arc::make_mut(&mut placed.row);
+        for glyph in &mut row.glyphs {
+            // Glyphs follow the text in order; a wrap may drop a space.
+            while cursor < chars.len() && chars[cursor] != glyph.chr {
+                cursor += 1;
+            }
+            let Some(lift) = lifts.get(cursor).copied() else {
+                continue;
+            };
+            cursor += 1;
+            if lift <= 0.0 || glyph.uv_rect.is_nothing() {
+                continue;
+            }
+            glyph.pos.y -= lift;
+            let first = glyph.first_vertex as usize;
+            if let Some(quad) = row.visuals.mesh.vertices.get_mut(first..first + 4) {
+                for vertex in quad {
+                    vertex.pos.y -= lift;
+                }
+            }
+        }
+    }
+    galley
 }
 
 /// `galley` drawn at `at` with `opacity`, and softened by `soft` points: a
 /// few faint copies around it stand in for a blur, which egui has none of.
-/// `shadow` is how much of the dark shadow under sharp words shows: it comes
-/// in as the line lights up, so quiet words never look smudged.
 fn soft_text(
     ui: &egui::Ui,
     at: egui::Pos2,
     galley: std::sync::Arc<egui::Galley>,
     soft: f32,
     opacity: f32,
-    shadow: f32,
 ) {
     let mut painter = ui.painter().clone();
     if soft < 0.3 {
-        // A soft dark shadow keeps sharp white words clear of a bright cover.
-        painter.set_opacity(opacity * 0.3 * shadow);
-        for offset in [vec2(0.0, 2.0), vec2(0.0, 3.0), vec2(1.0, 2.5), vec2(-1.0, 2.5)] {
-            painter.galley_with_override_text_color(at + offset, galley.clone(), Color32::BLACK);
-        }
-        // And a faint glow around it as it lights up.
-        painter.set_opacity(opacity * 0.07 * shadow);
-        for step in 0..8 {
-            let angle = step as f32 * std::f32::consts::TAU / 8.0;
-            let offset = vec2(angle.cos(), angle.sin()) * 5.0;
-            painter.galley(at + offset, galley.clone(), Color32::WHITE);
-        }
         painter.set_opacity(opacity);
         painter.galley(at, galley, Color32::WHITE);
         return;
@@ -1389,11 +1421,11 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                 };
                 if ui.is_rect_visible(rect) && opacity > 0.0 {
                     let at = pos2(x_for(galley.size().x), rect.top());
-                    soft_text(ui, at, galley.clone(), soft, opacity, lit);
+                    soft_text(ui, at, galley.clone(), soft, opacity);
                     let mut y = rect.top() + galley.size().y + 2.0;
                     for row in rows {
                         let height = row.size().y;
-                        soft_text(ui, pos2(x_for(row.size().x), y), row, soft, opacity, lit);
+                        soft_text(ui, pos2(x_for(row.size().x), y), row, soft, opacity);
                         y += height + 2.0;
                     }
                 }
@@ -1475,6 +1507,41 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
 #[cfg(test)]
 mod tests {
     use super::{fullscreen_content_width, preferred_backdrop_art};
+
+    /// The letter being sung rises, with its drawn quad; the others stay.
+    #[test]
+    fn a_sung_letter_hops_and_the_rest_stay() {
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            let mut job = egui::text::LayoutJob::default();
+            job.append(
+                "ab",
+                0.0,
+                egui::TextFormat::simple(egui::FontId::proportional(20.0), egui::Color32::WHITE),
+            );
+            let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+            let glyphs = |galley: &egui::Galley| {
+                galley.rows[0]
+                    .row
+                    .glyphs
+                    .iter()
+                    .map(|glyph| (glyph.pos.y, glyph.first_vertex as usize))
+                    .collect::<Vec<_>>()
+            };
+            let before = glyphs(&galley);
+            let first_quad_y = galley.rows[0].row.visuals.mesh.vertices[before[0].1].pos.y;
+            let hopped = super::hop_letters(galley, &[3.0, 0.0]);
+            let after = glyphs(&hopped);
+            assert_eq!(after[0].0, before[0].0 - 3.0, "the sung letter rises");
+            assert_eq!(after[1].0, before[1].0, "the next one waits");
+            assert_eq!(
+                hopped.rows[0].row.visuals.mesh.vertices[after[0].1].pos.y,
+                first_quad_y - 3.0,
+                "and is drawn where it rose to"
+            );
+        });
+        output.textures_delta.clear();
+    }
 
     /// A line growing into the sung line is laid out at one of two sizes all
     /// the way, and scaled to the rest, so the font atlas is asked for two
@@ -1597,10 +1664,10 @@ mod tests {
         // This build keeps the backdrop brighter, nearer the cover's colours.
         let (tint, veil) = super::backdrop_layers(Some(true));
         let art = |light: f32| (180.0 * light).round() as u8;
-        assert_eq!(tint, Some([art(0.74), art(0.66)]));
-        assert_eq!(tint, Some([133, 119]));
+        assert_eq!(tint, Some([art(0.86), art(0.8)]));
+        assert_eq!(tint, Some([155, 144]));
         assert_eq!(veil, None, "art that fills its picture needs no black");
-        assert_eq!(super::backdrop_layers(None), (None, Some([66, 87])));
+        assert_eq!(super::backdrop_layers(None), (None, Some([36, 51])));
     }
 
     /// A cover with see-through parts shows the window through them, and
@@ -1610,10 +1677,10 @@ mod tests {
     fn a_see_through_cover_keeps_the_black_over_it() {
         let (tint, veil) = super::backdrop_layers(Some(false));
         assert_eq!(tint, Some([180, 180]));
-        assert_eq!(veil, Some([66, 87]));
+        assert_eq!(veil, Some([36, 51]));
         let under = |veil: u8| (180.0 * (1.0 - f32::from(veil) / 255.0)).round() as u8;
         let (whole, _) = super::backdrop_layers(Some(true));
-        assert_eq!(whole, Some([under(66), under(87)]));
+        assert_eq!(whole, Some([under(36), under(51)]));
     }
 
     #[test]
