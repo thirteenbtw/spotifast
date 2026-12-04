@@ -99,7 +99,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     if app.lyrics_fullscreen.is_none() || ui.max_rect().width() < 900.0 {
         player_bar::show(app, ui);
     }
-    if app.lyrics_fullscreen.is_some() {
+    // Full screen arrives with its cover flying out of the player bar and
+    // leaves with it flying back; this keeps the transition's place.
+    let inside = app.lyrics_fullscreen.is_some();
+    let arrived = fullscreen::step_transition(ctx, inside);
+    if inside {
         lyrics::fullscreen(app, ui);
     } else {
         if app.settings.sidebar_visible {
@@ -119,6 +123,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             friends::side_panel(app, ui);
         }
         central(app, ui);
+        if arrived > 0.001 {
+            fullscreen::leaving(app, ctx, arrived);
+        }
     }
     keep_room_for_panels(app, ctx);
     devices::popup(app, ctx);

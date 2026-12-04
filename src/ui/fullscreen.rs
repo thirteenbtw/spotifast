@@ -71,21 +71,135 @@ fn toggle_lyrics(ctx: &egui::Context) {
     ctx.data_mut(|data| data.insert_temp(lyrics_hidden_id(), !hidden));
 }
 
+// ---- Coming in and going out ----------------------------------------------
+
+/// How long the view takes to arrive and to leave.
+pub(super) const TRANSITION_SECONDS: f32 = 0.5;
+
+fn transition_id() -> egui::Id {
+    egui::Id::new("fullscreen-transition")
+}
+
+/// Moves the transition towards `inside` (full screen showing or not) and
+/// notes how far along it is, eased: 0 is the ordinary window, 1 the full
+/// screen view at rest. Called once a frame from `ui::show`.
+pub(super) fn step_transition(ctx: &egui::Context, inside: bool) -> f32 {
+    let linear = ctx.animate_bool_with_time(
+        transition_id(),
+        inside,
+        crate::motion::seconds(ctx, TRANSITION_SECONDS),
+    );
+    // Ease out on the way in, ease in on the way out, so both ends settle.
+    let eased = if inside {
+        1.0 - (1.0 - linear).powi(3)
+    } else {
+        linear.powi(3)
+    };
+    ctx.data_mut(|data| data.insert_temp(transition_id().with("eased"), eased));
+    eased
+}
+
+/// How far the view has arrived, eased; 1 once it is at rest.
+pub(super) fn arrived(ctx: &egui::Context) -> f32 {
+    ctx.data(|data| data.get_temp::<f32>(transition_id().with("eased")))
+        .unwrap_or(1.0)
+}
+
+/// `edge0..edge1` of the transition mapped to 0..1, for parts that come in
+/// later than others.
+pub(super) fn stage(arrived: f32, edge0: f32, edge1: f32) -> f32 {
+    let t = ((arrived - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Where the player bar's cover sits, kept from the bottom-left corner of
+/// the window so it stays right while the window grows or shrinks.
+pub(crate) fn note_player_cover(ctx: &egui::Context, cover: Rect) {
+    let screen = ctx.content_rect();
+    let offset = [cover.left() - screen.left(), screen.bottom() - cover.bottom(), cover.width()];
+    ctx.data_mut(|data| data.insert_temp(egui::Id::new("player-bar-cover"), offset));
+}
+
+/// The player bar's cover in the window as it is now.
+fn player_cover(ctx: &egui::Context) -> Rect {
+    let screen = ctx.content_rect();
+    let [left, bottom, side] = ctx
+        .data(|data| data.get_temp::<[f32; 3]>(egui::Id::new("player-bar-cover")))
+        .unwrap_or([20.0, 16.0, 56.0]);
+    Rect::from_min_size(
+        pos2(screen.left() + left, screen.bottom() - bottom - side),
+        Vec2::splat(side),
+    )
+}
+
+fn lerp_rect(from: Rect, to: Rect, t: f32) -> Rect {
+    Rect::from_min_max(from.min.lerp(to.min, t), from.max.lerp(to.max, t))
+}
+
+/// The view's last cover place, for the way back.
+fn note_cover(ctx: &egui::Context, cover: Rect) {
+    ctx.data_mut(|data| data.insert_temp(egui::Id::new("fullscreen-cover-place"), cover));
+}
+
+/// On the way out, over the ordinary window: the view's backdrop fading as
+/// the cover shrinks back into the player bar. `arrived` falls to 0.
+pub(super) fn leaving(app: &mut App, ctx: &egui::Context, arrived: f32) {
+    let screen = ctx.content_rect();
+    let Some(now) = app.now_playing() else {
+        return;
+    };
+    let from = ctx
+        .data(|data| data.get_temp::<Rect>(egui::Id::new("fullscreen-cover-place")))
+        .unwrap_or_else(|| Rect::from_center_size(screen.center(), Vec2::splat(screen.height() * 0.5)));
+    egui::Area::new(egui::Id::new("fullscreen-leaving"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(screen.min)
+        .interactable(false)
+        .show(ctx, |ui| {
+            ui.set_clip_rect(screen);
+            ui.scope(|ui| {
+                ui.multiply_opacity(stage(arrived, 0.0, 0.7));
+                super::lyrics::paint_backdrop(app, ui, screen);
+            });
+            let cover = lerp_rect(player_cover(ctx), from, arrived);
+            ui.multiply_opacity(stage(arrived, 0.0, 0.25).max(0.0));
+            widgets::playing_cover(
+                ui,
+                &theme::Palette::dark(),
+                app.backend.art(),
+                "fullscreen-lyrics",
+                now.art_url.as_deref().or(now.art_small.as_deref()),
+                cover,
+                6.0 + 4.0 * arrived,
+            );
+        });
+    ctx.request_repaint();
+}
+
 /// The cover filling the top of `column` with the progress, the volume, the
-/// title and the artists beneath, all centred on it.
+/// title and the artists beneath, all centred on it. While the view arrives
+/// the cover flies in from the player bar and the rest rises in after it.
 pub(super) fn cover(app: &mut App, ui: &mut egui::Ui, column: Rect) {
     let Some(now) = app.now_playing() else {
         return;
     };
     let side = column.width();
-    let cover = Rect::from_min_size(column.min, vec2(side, side));
-    let radius = 10.0;
+    let place = Rect::from_min_size(column.min, vec2(side, side));
+    note_cover(ui.ctx(), place);
+    let arrived = arrived(ui.ctx());
+    let cover = if arrived < 1.0 {
+        ui.ctx().request_repaint();
+        lerp_rect(player_cover(ui.ctx()), place, arrived)
+    } else {
+        place
+    };
+    let radius = 6.0 + 4.0 * arrived;
     ui.painter().add(
         egui::epaint::Shadow {
             offset: [0, 18],
             blur: 48,
             spread: 0,
-            color: Color32::from_black_alpha(120),
+            color: Color32::from_black_alpha((120.0 * arrived) as u8),
         }
         .as_shape(cover, radius),
     );
@@ -98,34 +212,42 @@ pub(super) fn cover(app: &mut App, ui: &mut egui::Ui, column: Rect) {
         cover,
         radius,
     );
-    cover_controls(app, ui, cover, &now);
-    let progress_y = cover.bottom() + 38.0;
-    progress(app, ui, cover, progress_y, &now);
-    let volume_y = progress_y + 30.0;
-    volume(app, ui, cover, volume_y, &now);
-    let words = Rect::from_min_max(pos2(column.left(), volume_y + 26.0), column.max);
-    let mut text = ui.new_child(
-        UiBuilder::new()
-            .max_rect(words)
-            .layout(Layout::top_down(Align::Center)),
-    );
-    text.spacing_mut().item_spacing.y = 6.0;
-    text.add(
-        egui::Label::new(
-            egui::RichText::new(&now.title)
-                .font(theme::bold(34.0))
-                .color(Color32::WHITE),
-        )
-        .truncate(),
-    );
-    text.add(
-        egui::Label::new(
-            egui::RichText::new(&now.subtitle)
-                .font(theme::regular(21.0))
-                .color(Color32::from_white_alpha(210)),
-        )
-        .truncate(),
-    );
+    // The rest comes in once the cover has most of the way, rising a little.
+    let rest = stage(arrived, 0.45, 1.0);
+    let rise = (1.0 - rest) * 24.0;
+    ui.scope(|ui| {
+        ui.multiply_opacity(rest);
+        // The controls are always there for the keyboard and screen
+        // readers; they show only once the pointer is over the cover.
+        cover_controls(app, ui, place, &now);
+        let progress_y = place.bottom() + 38.0 + rise;
+        progress(app, ui, place, progress_y, &now);
+        let volume_y = progress_y + 30.0;
+        volume(app, ui, place, volume_y, &now);
+        let words = Rect::from_min_max(pos2(column.left(), volume_y + 26.0), column.max);
+        let mut text = ui.new_child(
+            UiBuilder::new()
+                .max_rect(words)
+                .layout(Layout::top_down(Align::Center)),
+        );
+        text.spacing_mut().item_spacing.y = 6.0;
+        text.add(
+            egui::Label::new(
+                egui::RichText::new(&now.title)
+                    .font(theme::bold(34.0))
+                    .color(Color32::WHITE),
+            )
+            .truncate(),
+        );
+        text.add(
+            egui::Label::new(
+                egui::RichText::new(&now.subtitle)
+                    .font(theme::regular(21.0))
+                    .color(Color32::from_white_alpha(210)),
+            )
+            .truncate(),
+        );
+    });
 }
 
 /// A white icon the size of `size`, centred at `centre`, that answers clicks.

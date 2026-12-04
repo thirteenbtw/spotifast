@@ -388,6 +388,16 @@ pub fn fullscreen(app: &mut App, ui: &mut egui::Ui) {
         .show(ui, |ui| {
             let rect = ui.max_rect();
             background(app, ui, rect);
+            // While the view arrives its backdrop comes up out of the dark.
+            let arrived = super::fullscreen::arrived(ui.ctx());
+            if arrived < 1.0 {
+                let dark = 1.0 - super::fullscreen::stage(arrived, 0.0, 0.6);
+                ui.painter().rect_filled(
+                    rect,
+                    0.0,
+                    theme::Palette::dark().window.gamma_multiply(dark),
+                );
+            }
             // The empty space is the backdrop's switch, as the player bar's
             // is its visualizer's. Everything drawn after this takes its own
             // clicks, and a drag is no click.
@@ -402,7 +412,10 @@ pub fn fullscreen(app: &mut App, ui: &mut egui::Ui) {
             if app.now_playing().is_some() && rect.width() >= COVER_BESIDE_MIN_WIDTH {
                 let idle = super::fullscreen::idle(ui.ctx());
                 with_cover(app, ui, rect, top);
-                super::fullscreen::corner(app, ui, rect, idle);
+                ui.scope(|ui| {
+                    ui.multiply_opacity(super::fullscreen::stage(arrived, 0.7, 1.0));
+                    super::fullscreen::corner(app, ui, rect, idle);
+                });
                 if idle {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::None);
                 }
@@ -487,7 +500,7 @@ fn with_cover(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: f32) {
                 pos2(lyrics_x, below.top()),
                 pos2(lyrics_x + lyrics_width, below.bottom()),
             );
-            let mut content = ui.new_child(UiBuilder::new().max_rect(lyrics));
+            let mut content = arriving(ui, lyrics);
             fullscreen_contents(app, &mut content);
         } else {
             // The cover a tenth of the way in on the left, the words from the
@@ -508,7 +521,7 @@ fn with_cover(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: f32) {
                 pos2(lyrics_x, rect.top()),
                 pos2(lyrics_x + lyrics_width, rect.bottom()),
             );
-            let mut content = ui.new_child(UiBuilder::new().max_rect(lyrics));
+            let mut content = arriving(ui, lyrics);
             fullscreen_contents(app, &mut content);
         }
     } else {
@@ -699,6 +712,21 @@ fn cover_opens_immersive(app: &mut App, ui: &egui::Ui, cover: Rect, art: bool) {
     }
     #[cfg(not(feature = "milkdrop"))]
     let _ = (app, ui, cover, art);
+}
+
+/// The lyrics column at `rect`, which rises into place and fades in while
+/// the full screen view arrives.
+fn arriving(ui: &mut egui::Ui, rect: Rect) -> egui::Ui {
+    let come = super::fullscreen::stage(super::fullscreen::arrived(ui.ctx()), 0.35, 1.0);
+    let rect = rect.translate(vec2(0.0, (1.0 - come) * 48.0));
+    let mut content = ui.new_child(UiBuilder::new().max_rect(rect));
+    content.multiply_opacity(come);
+    content
+}
+
+/// The full screen backdrop over `rect`, for the way out of the view too.
+pub(super) fn paint_backdrop(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
+    background(app, ui, rect);
 }
 
 fn background(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
