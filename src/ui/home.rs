@@ -41,7 +41,26 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     }
     ui.add_space(6.0);
     let greeting = crate::util::greeting(app.locale);
-    theme::text(ui, greeting.as_ref(), theme::bold(30.0), palette.text);
+    if super::folio::active(ui.ctx()) {
+        // Folio's sky moves behind the greeting and the first tiles.
+        let top = ui.cursor().top();
+        let page = ui.max_rect();
+        // The band sits behind the greeting, above the tiles that would
+        // otherwise hide it.
+        let sky = egui::Rect::from_min_max(
+            egui::pos2(page.left() - 24.0, top - 70.0),
+            egui::pos2(page.right() + 24.0, top + 58.0),
+        );
+        super::folio::sky(ui, sky, palette.text.gamma_multiply(0.5), palette.danger);
+        theme::text(
+            ui,
+            greeting.as_ref(),
+            theme::folio_font(theme::FOLIO_SERIF, 40.0),
+            palette.text,
+        );
+    } else {
+        theme::text(ui, greeting.as_ref(), theme::bold(30.0), palette.text);
+    }
     ui.add_space(12.0);
     quick_access(app, ui);
     ui.add_space(16.0);

@@ -480,8 +480,46 @@ fn install_fonts(ctx: &egui::Context) {
     let mut fonts = fastframe_fonts::FontSetup::default()
         .companion("noto_emoji", std::sync::Arc::new(emoji))
         .definitions();
+    add_folio_fonts(&mut fonts);
     text_rendering().apply_to(&mut fonts);
     ctx.set_fonts(fonts);
+}
+
+/// The Folio themes' faces: Newsreader for lyrics, upright and italic, and
+/// Departure Mono for small labels. Each falls back to the app's own fonts,
+/// which carry the scripts these do not (Cyrillic, CJK, emoji).
+fn add_folio_fonts(fonts: &mut egui::FontDefinitions) {
+    let faces: [(&str, &'static [u8]); 3] = [
+        (FOLIO_SERIF, include_bytes!("../assets/fonts/Newsreader.ttf")),
+        (FOLIO_SERIF_ITALIC, include_bytes!("../assets/fonts/Newsreader-Italic.ttf")),
+        (FOLIO_MONO, include_bytes!("../assets/fonts/DepartureMono-Regular.otf")),
+    ];
+    let fallback = fonts
+        .families
+        .get(&egui::FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    for (name, bytes) in faces {
+        fonts.font_data.insert(
+            name.to_owned(),
+            std::sync::Arc::new(egui::FontData::from_static(bytes)),
+        );
+        let mut family = vec![name.to_owned()];
+        family.extend(fallback.iter().cloned());
+        fonts
+            .families
+            .insert(egui::FontFamily::Name(name.into()), family);
+    }
+}
+
+/// The Folio serif, as an egui family name.
+pub const FOLIO_SERIF: &str = "folio-serif";
+pub const FOLIO_SERIF_ITALIC: &str = "folio-serif-italic";
+pub const FOLIO_MONO: &str = "folio-mono";
+
+/// A Folio face at `size`.
+pub fn folio_font(name: &str, size: f32) -> egui::FontId {
+    egui::FontId::new(size, egui::FontFamily::Name(name.into()))
 }
 
 fastframe_icons::icons! {
@@ -1057,7 +1095,23 @@ pub fn link(
     response
         .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Link, ui.is_enabled(), &text));
     focus_ring(ui, &response);
-    if response.hovered() {
+    if crate::ui::folio::active(ui.ctx()) {
+        // Folio's links grow their underline from the left as the pointer
+        // arrives, and draw it back as it leaves.
+        let grown = ui.ctx().animate_bool_with_time(
+            response.id.with("folio-underline"),
+            response.hovered(),
+            crate::motion::seconds(ui.ctx(), 0.15),
+        );
+        if grown > 0.0 {
+            let rect = response.rect;
+            ui.painter().hline(
+                rect.left()..=rect.left() + rect.width() * grown,
+                rect.bottom() - 1.0,
+                Stroke::new(1.0, color),
+            );
+        }
+    } else if response.hovered() {
         let rect = response.rect;
         ui.painter()
             .hline(rect.x_range(), rect.bottom() - 1.0, Stroke::new(1.0, color));

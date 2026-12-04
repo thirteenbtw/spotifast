@@ -898,11 +898,17 @@ pub struct LyricsBackdrop {
     uri: Option<String>,
     requested: bool,
     retry_at: Option<Instant>,
-    pending: Option<std::sync::mpsc::Receiver<Result<Option<egui::ColorImage>, String>>>,
+    pending: Option<std::sync::mpsc::Receiver<Result<Option<(egui::ColorImage, egui::ColorImage)>, String>>>,
     texture: Option<egui::TextureHandle>,
+    /// The cover itself, small and sharp, for the Folio themes' dotted
+    /// picture of it.
+    picture: Option<Arc<egui::ColorImage>>,
     /// Whether `texture` has no see-through pixel.
     opaque: bool,
 }
+
+/// The longest side of the sharp copy kept for the Folio dotted picture.
+const PICTURE_SIDE: u32 = 160;
 
 /// How long a backdrop whose artwork failed to download waits to ask again.
 const BACKDROP_RETRY: Duration = Duration::from_secs(3);
@@ -926,6 +932,7 @@ impl LyricsBackdrop {
             *self = Self {
                 uri: uri.map(str::to_owned),
                 texture: self.texture.take().filter(|_| uri.is_some()),
+                picture: self.picture.take().filter(|_| uri.is_some()),
                 opaque: self.opaque,
                 ..Default::default()
             };
@@ -944,7 +951,15 @@ impl LyricsBackdrop {
                 let result = match inner.fetch(&url).await {
                     Ok(bytes) => inner
                         .runtime
-                        .spawn_blocking(move || blurred_background(&bytes, LYRICS_BLUR))
+                        .spawn_blocking(move || {
+                            let image = decode(&bytes).ok()?;
+                            let sharp = image.thumbnail(PICTURE_SIDE, PICTURE_SIDE).to_rgba8();
+                            let sharp = egui::ColorImage::from_rgba_unmultiplied(
+                                [sharp.width() as usize, sharp.height() as usize],
+                                sharp.as_raw(),
+                            );
+                            Some((blurred_image(image, LYRICS_BLUR), sharp))
+                        })
                         .await
                         .map_err(|error| error.to_string()),
                     Err(error) => Err(error),
@@ -955,13 +970,18 @@ impl LyricsBackdrop {
         }
         if let Some(receiver) = &self.pending {
             match receiver.try_recv() {
-                Ok(Ok(image)) => {
+                Ok(Ok(images)) => {
+                    let (image, picture) = match images {
+                        Some((image, picture)) => (Some(image), Some(Arc::new(picture))),
+                        None => (None, None),
+                    };
                     self.opaque = image
                         .as_ref()
                         .is_some_and(|image| image.pixels.iter().all(|pixel| pixel.a() == 255));
                     self.texture = image.map(|image| {
                         ctx.load_texture("lyrics-backdrop", image, egui::TextureOptions::LINEAR)
                     });
+                    self.picture = picture;
                     self.pending = None;
                 }
                 Ok(Err(_)) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
@@ -981,6 +1001,12 @@ impl LyricsBackdrop {
     /// whatever is painted behind it through them.
     pub fn is_opaque(&self) -> bool {
         self.opaque
+    }
+
+    /// The cover small and sharp, once it has arrived, for the Folio
+    /// themes' dotted picture.
+    pub fn picture(&self) -> Option<Arc<egui::ColorImage>> {
+        self.picture.clone()
     }
 }
 

@@ -1762,9 +1762,13 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                             pos2(rect.right() - 16.0, rect.center().y),
                             Vec2::splat(16.0),
                         );
-                        Icon::Volume2
-                            .image(palette.accent, 16.0)
-                            .paint_at(ui, icon_rect);
+                        if super::folio::active(ui.ctx()) {
+                            super::folio::pulse_dot(ui, icon_rect.center(), palette.danger);
+                        } else {
+                            Icon::Volume2
+                                .image(palette.accent, 16.0)
+                                .paint_at(ui, icon_rect);
+                        }
                     } else if pinned {
                         let icon_rect = Rect::from_center_size(
                             pos2(rect.right() - 16.0, rect.center().y),
