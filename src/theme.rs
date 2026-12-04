@@ -168,50 +168,6 @@ pub type ThemePair = fastframe_theme::Pair<Palette>;
 /// installed into the themes folder as files on the first launch, and
 /// Omarchy's on Linux, with the packaged template and hook installed for the
 /// user.
-/// Palettes this build adds to the shared ones: Folio, the warm monochrome
-/// of seg6's dotfiles, with its off-white accent and with its one red.
-pub const FORK_THEMES: &[(&str, &str)] = &[
-    ("Folio.json", include_str!("../assets/themes/Folio.json")),
-    ("Folio Red.json", include_str!("../assets/themes/Folio Red.json")),
-];
-
-/// The file in the themes directory listing the palettes above already
-/// installed there, so a deleted or edited one is left as the person left it.
-const FORK_INSTALLED: &str = ".installed-spotifast-palettes";
-
-/// Writes each palette of [`FORK_THEMES`] into `directory` the first time,
-/// the way the shared palettes are installed: never over a file already
-/// there, never again once recorded. True when anything was written.
-pub fn install_fork_themes(directory: &std::path::Path) -> std::io::Result<bool> {
-    std::fs::create_dir_all(directory)?;
-    let record = directory.join(FORK_INSTALLED);
-    let mut installed: std::collections::BTreeSet<String> = std::fs::read_to_string(&record)
-        .map(|text| text.lines().map(str::to_owned).collect())
-        .unwrap_or_default();
-    let before = installed.len();
-    let mut wrote = false;
-    for (name, contents) in FORK_THEMES {
-        if installed.contains(*name) {
-            continue;
-        }
-        let path = directory.join(name);
-        if std::fs::symlink_metadata(&path).is_err() {
-            let temporary = directory.join(format!(".{name}.tmp"));
-            std::fs::write(&temporary, contents)?;
-            std::fs::rename(&temporary, &path)?;
-            wrote = true;
-        }
-        installed.insert((*name).to_owned());
-    }
-    if installed.len() != before {
-        let list: String = installed.iter().map(|name| format!("{name}\n")).collect();
-        let temporary = directory.join(format!(".{FORK_INSTALLED}.tmp"));
-        std::fs::write(&temporary, list)?;
-        std::fs::rename(&temporary, &record)?;
-    }
-    Ok(wrote)
-}
-
 pub fn enable_desktop_themes(catalog: &mut Catalog) {
     catalog.enable_desktop_themes(fastframe_theme::DesktopThemes {
         slug: "spotifast",
@@ -480,56 +436,8 @@ fn install_fonts(ctx: &egui::Context) {
     let mut fonts = fastframe_fonts::FontSetup::default()
         .companion("noto_emoji", std::sync::Arc::new(emoji))
         .definitions();
-    add_folio_fonts(&mut fonts);
     text_rendering().apply_to(&mut fonts);
     ctx.set_fonts(fonts);
-}
-
-/// The Folio themes' faces: Newsreader for lyrics, upright and italic, and
-/// Departure Mono for small labels. Each falls back to the app's own fonts,
-/// which carry the scripts these do not (Cyrillic, CJK, emoji).
-fn add_folio_fonts(fonts: &mut egui::FontDefinitions) {
-    // Newsreader has no Cyrillic, so PT Serif, a serif of the same book
-    // kind, sets the letters it lacks, upright and in italics alike.
-    let faces: [(&str, &'static [u8]); 5] = [
-        (FOLIO_SERIF, include_bytes!("../assets/fonts/Newsreader.ttf")),
-        (FOLIO_SERIF_ITALIC, include_bytes!("../assets/fonts/Newsreader-Italic.ttf")),
-        (FOLIO_MONO, include_bytes!("../assets/fonts/DepartureMono-Regular.otf")),
-        ("folio-serif-cyrillic", include_bytes!("../assets/fonts/PTSerif-Regular.ttf")),
-        ("folio-serif-cyrillic-italic", include_bytes!("../assets/fonts/PTSerif-Italic.ttf")),
-    ];
-    for (name, bytes) in faces {
-        fonts.font_data.insert(
-            name.to_owned(),
-            std::sync::Arc::new(egui::FontData::from_static(bytes)),
-        );
-    }
-    let fallback = fonts
-        .families
-        .get(&egui::FontFamily::Proportional)
-        .cloned()
-        .unwrap_or_default();
-    for (family, faces) in [
-        (FOLIO_SERIF, ["folio-serif", "folio-serif-cyrillic"].as_slice()),
-        (FOLIO_SERIF_ITALIC, ["folio-serif-italic", "folio-serif-cyrillic-italic"].as_slice()),
-        (FOLIO_MONO, ["folio-mono"].as_slice()),
-    ] {
-        let mut list: Vec<String> = faces.iter().map(|face| (*face).to_owned()).collect();
-        list.extend(fallback.iter().cloned());
-        fonts
-            .families
-            .insert(egui::FontFamily::Name(family.into()), list);
-    }
-}
-
-/// The Folio serif, as an egui family name.
-pub const FOLIO_SERIF: &str = "folio-serif";
-pub const FOLIO_SERIF_ITALIC: &str = "folio-serif-italic";
-pub const FOLIO_MONO: &str = "folio-mono";
-
-/// A Folio face at `size`.
-pub fn folio_font(name: &str, size: f32) -> egui::FontId {
-    egui::FontId::new(size, egui::FontFamily::Name(name.into()))
 }
 
 fastframe_icons::icons! {
@@ -1105,23 +1013,7 @@ pub fn link(
     response
         .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Link, ui.is_enabled(), &text));
     focus_ring(ui, &response);
-    if crate::ui::folio::active(ui.ctx()) {
-        // Folio's links grow their underline from the left as the pointer
-        // arrives, and draw it back as it leaves.
-        let grown = ui.ctx().animate_bool_with_time(
-            response.id.with("folio-underline"),
-            response.hovered(),
-            crate::motion::seconds(ui.ctx(), 0.15),
-        );
-        if grown > 0.0 {
-            let rect = response.rect;
-            ui.painter().hline(
-                rect.left()..=rect.left() + rect.width() * grown,
-                rect.bottom() - 1.0,
-                Stroke::new(1.0, color),
-            );
-        }
-    } else if response.hovered() {
+    if response.hovered() {
         let rect = response.rect;
         ui.painter()
             .hline(rect.x_range(), rect.bottom() - 1.0, Stroke::new(1.0, color));
@@ -1192,38 +1084,6 @@ mod tests {
         assert!(!light.dark);
         assert_eq!(light.accent, Color32::from_rgb(140, 63, 165));
         assert_eq!(light.window, Palette::light().window);
-    }
-
-    /// Folio reads as a dark palette in its warm greys; Folio Red only swaps
-    /// the accent for its red.
-    #[test]
-    fn the_folio_palettes_read_whole() {
-        let folio: Palette = fastframe_theme::parse_palette(FORK_THEMES[0].1).unwrap();
-        let red: Palette = fastframe_theme::parse_palette(FORK_THEMES[1].1).unwrap();
-        assert!(folio.dark && red.dark);
-        assert_eq!(folio.window, Color32::from_rgb(0x0d, 0x0d, 0x0e));
-        assert_eq!(folio.text, Color32::from_rgb(0xe6, 0xe1, 0xd5));
-        assert_eq!(folio.accent, folio.text);
-        assert_eq!(red.accent, Color32::from_rgb(0xff, 0x4a, 0x2b));
-        assert_eq!(red.window, folio.window);
-    }
-
-    /// Like the shared palettes, Folio is installed once and then left to
-    /// the person: an edited file stays edited and a deleted one stays gone.
-    #[test]
-    fn the_folio_palettes_are_installed_once() {
-        let root = std::env::temp_dir().join(format!("spotifast-folio-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        assert!(install_fork_themes(&root).unwrap(), "the first run writes them");
-        for (name, contents) in FORK_THEMES {
-            assert_eq!(std::fs::read_to_string(root.join(name)).unwrap(), *contents);
-        }
-        std::fs::write(root.join("Folio.json"), "mine").unwrap();
-        std::fs::remove_file(root.join("Folio Red.json")).unwrap();
-        assert!(!install_fork_themes(&root).unwrap(), "nothing is written again");
-        assert_eq!(std::fs::read_to_string(root.join("Folio.json")).unwrap(), "mine");
-        assert!(!root.join("Folio Red.json").exists());
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Ristretto's brown window must not open blue-grey menus.

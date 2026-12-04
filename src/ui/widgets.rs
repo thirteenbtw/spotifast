@@ -1879,11 +1879,7 @@ fn track_row_contents(
             };
             theme::paint_icon(ui, icon, cell, 14.0, palette.text);
         } else if playing {
-            if super::folio::active(ui.ctx()) {
-                super::folio::pulse_dot(ui, cell.center(), palette.danger);
-            } else {
-                theme::paint_icon(ui, Icon::AudioLines, cell, 16.0, palette.accent);
-            }
+            theme::paint_icon(ui, Icon::AudioLines, cell, 16.0, palette.accent);
         } else {
             let color = if is_current {
                 palette.accent
@@ -1949,11 +1945,7 @@ fn track_row_contents(
                 theme::paint_icon(ui, icon, cover_rect, 16.0, Color32::WHITE);
             } else if playing {
                 scrim(110);
-                if super::folio::active(ui.ctx()) {
-                    super::folio::pulse_dot(ui, cover_rect.center(), palette.danger);
-                } else {
-                    theme::paint_icon(ui, Icon::AudioLines, cover_rect, 16.0, palette.accent);
-                }
+                theme::paint_icon(ui, Icon::AudioLines, cover_rect, 16.0, palette.accent);
             }
         }
         x += cols.cover;

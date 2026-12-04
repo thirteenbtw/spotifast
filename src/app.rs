@@ -645,8 +645,6 @@ pub struct App {
     pub statsfm: Loadable<crate::statsfm::Stats>,
     pub statsfm_range: crate::statsfm::Range,
     statsfm_for: Option<(String, crate::statsfm::Range)>,
-    /// Whether the backend was asked to install this build's palettes.
-    fork_themes_asked: bool,
     /// The Last.fm token waiting for approval in the browser.
     pub lastfm_token: Option<String>,
     /// The last thing that went wrong talking to Last.fm, for Settings.
@@ -1434,7 +1432,6 @@ impl App {
             statsfm: Loadable::NotLoaded,
             statsfm_range: Default::default(),
             statsfm_for: None,
-            fork_themes_asked: false,
             lastfm_token: None,
             lastfm_problem: None,
             recents: crate::model::CursorList::default(),
@@ -3223,7 +3220,6 @@ impl App {
                         };
                     }
                 }
-                Event::ForkThemesInstalled => self.actions.push(Action::ReloadThemes),
                 Event::LastFm(answer) => match answer {
                     crate::lastfm::Answer::Approve { token, url } => {
                         self.lastfm_token = Some(token);
@@ -5782,11 +5778,6 @@ impl App {
     /// Called at launch or by the local reload command. Construction and window
     /// attachment never scan theme files.
     pub fn load_custom_themes(&mut self, waker: &Waker) {
-        // This build's own palettes join the folder once, off the UI thread;
-        // when they arrive the folder is read again.
-        if !std::mem::replace(&mut self.fork_themes_asked, true) {
-            self.backend.send(Command::InstallForkThemes);
-        }
         let waker = waker.clone();
         // The saved choices are read first: the one palette, and Follow
         // system's light and dark ones.

@@ -6,7 +6,6 @@ pub mod artist;
 pub mod collection;
 pub(crate) mod devices;
 mod dialogs;
-pub(crate) mod folio;
 pub(crate) mod friends;
 mod fullscreen;
 pub mod home;
@@ -42,7 +41,6 @@ use crate::theme::{self, Icon};
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     let ctx = &ctx;
-    folio::note(app, ctx);
     keys::handle(app, ctx);
     for path in winamp::dropped_skins(ctx) {
         app.actions.push(Action::InstallSkin(path));

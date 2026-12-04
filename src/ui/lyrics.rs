@@ -715,24 +715,6 @@ fn background(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
         .lyrics_backdrop
         .texture(ui.ctx(), app.backend.art(), art.as_deref())
         .map(|texture| (texture.id(), texture.size_vec2()));
-    if super::folio::active(ui.ctx()) {
-        // Folio prints the cover in dots over its slow waves instead.
-        let picture = app.lyrics_backdrop.picture();
-        painter.rect_filled(rect, 0.0, app.palette.window);
-        // The words start just short of the middle of the window, as
-        // `with_cover` lays them out, while they show.
-        let words = matches!(&app.lyrics, Loadable::Loaded(Some(lyrics)) if !lyrics.instrumental)
-            && !super::fullscreen::lyrics_hidden(ui.ctx());
-        super::folio::picture(
-            ui,
-            rect,
-            picture.as_deref(),
-            app.palette.text.gamma_multiply(0.32),
-            app.palette.danger.gamma_multiply(0.75),
-            words.then_some(0.476),
-        );
-        return;
-    }
     // Art that fills its picture is one layer the size of the window, already
     // as dark as it ends up. The art, a veil and a gradient were three, and
     // every frame draws them all again, whatever small thing moved.
@@ -956,8 +938,6 @@ fn track_heading(app: &mut App, ui: &mut egui::Ui) {
 const FULL_SUNG_LINE_AT: f32 = 0.38;
 /// How much the sung line grows in full screen.
 const FULL_GROWTH: f32 = 1.05;
-/// How much it grows in the Folio themes, as Folio's own lyrics do.
-const FOLIO_GROWTH: f32 = 1.18;
 /// The shortest instrumental stretch that shows the interlude dots.
 const INTERLUDE_MS: u32 = 3000;
 
@@ -1278,15 +1258,8 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
     // White words over the moving colours: the line being sung fills with
     // white as it is sung, the others stay quiet, fainter and softer the
     // further they are from it. A line takes 300 ms to light up or fade.
-    // Folio sets the words in Newsreader, in its warm off-white: the sung
-    // line upright and larger, the rest in italics fading away from it.
-    let folio = super::folio::active(ui.ctx());
-    let (sung, unsung) = if folio {
-        (app.palette.text, app.palette.text.gamma_multiply(0.45))
-    } else {
-        (Color32::WHITE, Color32::from_white_alpha(70))
-    };
-    let growth = if folio { FOLIO_GROWTH } else { FULL_GROWTH };
+    let sung = Color32::WHITE;
+    let unsung = Color32::from_white_alpha(70);
     ui.spacing_mut().scroll.fade.strength = 0.0;
     egui::ScrollArea::vertical()
         .id_salt(("fullscreen-lyrics-scroll", &now.uri))
@@ -1374,12 +1347,10 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                 // quieter, so the eye finds it at once.
                 let faint = if distance == 0.0 {
                     1.0
-                } else if folio {
-                    (0.62 - 0.17 * (distance - 1.0)).max(0.12)
                 } else {
                     (0.75 - 0.1 * distance).clamp(0.3, 0.75)
                 };
-                let soft = if folio { 0.0 } else { (distance * 0.9).min(4.0) };
+                let soft = (distance * 0.9).min(4.0);
                 // A timed line with no words is the band playing on.
                 let text = if line.text.is_empty() && lyrics.synced {
                     "\u{266a}"
@@ -1388,15 +1359,9 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                 };
                 // The sung line grows a little as it lights up; every line is
                 // laid out for its grown size so growing never rewraps it.
-                let grown = 1.0 + (growth - 1.0) * lit;
-                let fit = wrap / growth;
-                let font = if !folio {
-                    theme::bold(size)
-                } else if lit > 0.5 {
-                    theme::folio_font(theme::FOLIO_SERIF, size * 0.9)
-                } else {
-                    theme::folio_font(theme::FOLIO_SERIF_ITALIC, size * 0.9)
-                };
+                let grown = 1.0 + (FULL_GROWTH - 1.0) * lit;
+                let fit = wrap / FULL_GROWTH;
+                let font = theme::bold(size);
                 let galley = if lyrics.synced && !line.words.is_empty() {
                     if is_active {
                         ui.ctx()
