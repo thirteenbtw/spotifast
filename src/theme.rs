@@ -168,6 +168,50 @@ pub type ThemePair = fastframe_theme::Pair<Palette>;
 /// installed into the themes folder as files on the first launch, and
 /// Omarchy's on Linux, with the packaged template and hook installed for the
 /// user.
+/// Palettes this build adds to the shared ones: Folio, the warm monochrome
+/// of seg6's dotfiles, with its off-white accent and with its one red.
+pub const FORK_THEMES: &[(&str, &str)] = &[
+    ("Folio.json", include_str!("../assets/themes/Folio.json")),
+    ("Folio Red.json", include_str!("../assets/themes/Folio Red.json")),
+];
+
+/// The file in the themes directory listing the palettes above already
+/// installed there, so a deleted or edited one is left as the person left it.
+const FORK_INSTALLED: &str = ".installed-spotifast-palettes";
+
+/// Writes each palette of [`FORK_THEMES`] into `directory` the first time,
+/// the way the shared palettes are installed: never over a file already
+/// there, never again once recorded. True when anything was written.
+pub fn install_fork_themes(directory: &std::path::Path) -> std::io::Result<bool> {
+    std::fs::create_dir_all(directory)?;
+    let record = directory.join(FORK_INSTALLED);
+    let mut installed: std::collections::BTreeSet<String> = std::fs::read_to_string(&record)
+        .map(|text| text.lines().map(str::to_owned).collect())
+        .unwrap_or_default();
+    let before = installed.len();
+    let mut wrote = false;
+    for (name, contents) in FORK_THEMES {
+        if installed.contains(*name) {
+            continue;
+        }
+        let path = directory.join(name);
+        if std::fs::symlink_metadata(&path).is_err() {
+            let temporary = directory.join(format!(".{name}.tmp"));
+            std::fs::write(&temporary, contents)?;
+            std::fs::rename(&temporary, &path)?;
+            wrote = true;
+        }
+        installed.insert((*name).to_owned());
+    }
+    if installed.len() != before {
+        let list: String = installed.iter().map(|name| format!("{name}\n")).collect();
+        let temporary = directory.join(format!(".{FORK_INSTALLED}.tmp"));
+        std::fs::write(&temporary, list)?;
+        std::fs::rename(&temporary, &record)?;
+    }
+    Ok(wrote)
+}
+
 pub fn enable_desktop_themes(catalog: &mut Catalog) {
     catalog.enable_desktop_themes(fastframe_theme::DesktopThemes {
         slug: "spotifast",
@@ -1084,6 +1128,38 @@ mod tests {
         assert!(!light.dark);
         assert_eq!(light.accent, Color32::from_rgb(140, 63, 165));
         assert_eq!(light.window, Palette::light().window);
+    }
+
+    /// Folio reads as a dark palette in its warm greys; Folio Red only swaps
+    /// the accent for its red.
+    #[test]
+    fn the_folio_palettes_read_whole() {
+        let folio: Palette = fastframe_theme::parse_palette(FORK_THEMES[0].1).unwrap();
+        let red: Palette = fastframe_theme::parse_palette(FORK_THEMES[1].1).unwrap();
+        assert!(folio.dark && red.dark);
+        assert_eq!(folio.window, Color32::from_rgb(0x0d, 0x0d, 0x0e));
+        assert_eq!(folio.text, Color32::from_rgb(0xe6, 0xe1, 0xd5));
+        assert_eq!(folio.accent, folio.text);
+        assert_eq!(red.accent, Color32::from_rgb(0xff, 0x4a, 0x2b));
+        assert_eq!(red.window, folio.window);
+    }
+
+    /// Like the shared palettes, Folio is installed once and then left to
+    /// the person: an edited file stays edited and a deleted one stays gone.
+    #[test]
+    fn the_folio_palettes_are_installed_once() {
+        let root = std::env::temp_dir().join(format!("spotifast-folio-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(install_fork_themes(&root).unwrap(), "the first run writes them");
+        for (name, contents) in FORK_THEMES {
+            assert_eq!(std::fs::read_to_string(root.join(name)).unwrap(), *contents);
+        }
+        std::fs::write(root.join("Folio.json"), "mine").unwrap();
+        std::fs::remove_file(root.join("Folio Red.json")).unwrap();
+        assert!(!install_fork_themes(&root).unwrap(), "nothing is written again");
+        assert_eq!(std::fs::read_to_string(root.join("Folio.json")).unwrap(), "mine");
+        assert!(!root.join("Folio Red.json").exists());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Ristretto's brown window must not open blue-grey menus.

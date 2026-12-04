@@ -746,6 +746,8 @@ pub enum Command {
         update: crate::soloist::Update,
     },
     OpenThemesFolder,
+    /// Put this build's own palettes (Folio) in the themes folder once.
+    InstallForkThemes,
     /// Read or change the login registration, off the UI thread: it reads
     /// and writes a file, the registry or D-Bus, and the Flatpak portal may
     /// ask the person first.
@@ -1126,6 +1128,8 @@ pub enum Event {
     },
     /// Last.fm answered a request the app needs to hear about.
     LastFm(crate::lastfm::Answer),
+    /// New palettes arrived in the themes folder; read it again.
+    ForkThemesInstalled,
     /// A stats.fm profile's statistics, for the profile and range asked.
     StatsFm {
         user: String,
@@ -2381,6 +2385,21 @@ impl Worker {
                         };
                         let _ = events.send(Event::Autostart { request, result });
                         waker.wake();
+                    });
+                }
+                Command::InstallForkThemes => {
+                    let directory = self.dirs.config.join("themes");
+                    let events = self.events.clone();
+                    let waker = self.waker.clone();
+                    tokio::task::spawn_blocking(move || {
+                        match crate::theme::install_fork_themes(&directory) {
+                            Ok(true) => {
+                                let _ = events.send(Event::ForkThemesInstalled);
+                                waker.wake();
+                            }
+                            Ok(false) => {}
+                            Err(error) => log::warn!("unable to install the Folio palettes: {error}"),
+                        }
                     });
                 }
                 Command::OpenThemesFolder => {
