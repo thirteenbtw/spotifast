@@ -719,12 +719,17 @@ fn background(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
         // Folio prints the cover in dots over its slow waves instead.
         let picture = app.lyrics_backdrop.picture();
         painter.rect_filled(rect, 0.0, app.palette.window);
+        // The words start just short of the middle of the window, as
+        // `with_cover` lays them out, while they show.
+        let words = matches!(&app.lyrics, Loadable::Loaded(Some(lyrics)) if !lyrics.instrumental)
+            && !super::fullscreen::lyrics_hidden(ui.ctx());
         super::folio::picture(
             ui,
             rect,
             picture.as_deref(),
-            app.palette.text.gamma_multiply(0.42),
-            app.palette.danger.gamma_multiply(0.85),
+            app.palette.text.gamma_multiply(0.32),
+            app.palette.danger.gamma_multiply(0.75),
+            words.then_some(0.476),
         );
         return;
     }

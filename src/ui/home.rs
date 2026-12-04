@@ -48,8 +48,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         // The band sits behind the greeting, above the tiles that would
         // otherwise hide it.
         let sky = egui::Rect::from_min_max(
-            egui::pos2(page.left() - 24.0, top - 70.0),
-            egui::pos2(page.right() + 24.0, top + 58.0),
+            egui::pos2(page.left() - 24.0, top - 26.0),
+            egui::pos2(page.right() + 24.0, top + 84.0),
         );
         super::folio::sky(ui, sky, palette.text.gamma_multiply(0.5), palette.danger);
         theme::text(

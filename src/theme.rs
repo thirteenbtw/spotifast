@@ -489,26 +489,36 @@ fn install_fonts(ctx: &egui::Context) {
 /// Departure Mono for small labels. Each falls back to the app's own fonts,
 /// which carry the scripts these do not (Cyrillic, CJK, emoji).
 fn add_folio_fonts(fonts: &mut egui::FontDefinitions) {
-    let faces: [(&str, &'static [u8]); 3] = [
+    // Newsreader has no Cyrillic, so PT Serif, a serif of the same book
+    // kind, sets the letters it lacks, upright and in italics alike.
+    let faces: [(&str, &'static [u8]); 5] = [
         (FOLIO_SERIF, include_bytes!("../assets/fonts/Newsreader.ttf")),
         (FOLIO_SERIF_ITALIC, include_bytes!("../assets/fonts/Newsreader-Italic.ttf")),
         (FOLIO_MONO, include_bytes!("../assets/fonts/DepartureMono-Regular.otf")),
+        ("folio-serif-cyrillic", include_bytes!("../assets/fonts/PTSerif-Regular.ttf")),
+        ("folio-serif-cyrillic-italic", include_bytes!("../assets/fonts/PTSerif-Italic.ttf")),
     ];
-    let fallback = fonts
-        .families
-        .get(&egui::FontFamily::Proportional)
-        .cloned()
-        .unwrap_or_default();
     for (name, bytes) in faces {
         fonts.font_data.insert(
             name.to_owned(),
             std::sync::Arc::new(egui::FontData::from_static(bytes)),
         );
-        let mut family = vec![name.to_owned()];
-        family.extend(fallback.iter().cloned());
+    }
+    let fallback = fonts
+        .families
+        .get(&egui::FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    for (family, faces) in [
+        (FOLIO_SERIF, ["folio-serif", "folio-serif-cyrillic"].as_slice()),
+        (FOLIO_SERIF_ITALIC, ["folio-serif-italic", "folio-serif-cyrillic-italic"].as_slice()),
+        (FOLIO_MONO, ["folio-mono"].as_slice()),
+    ] {
+        let mut list: Vec<String> = faces.iter().map(|face| (*face).to_owned()).collect();
+        list.extend(fallback.iter().cloned());
         fonts
             .families
-            .insert(egui::FontFamily::Name(name.into()), family);
+            .insert(egui::FontFamily::Name(family.into()), list);
     }
 }
 

@@ -211,8 +211,10 @@ pub fn sky(ui: &egui::Ui, rect: Rect, ink: Color32, signal: Color32) {
         let gust = 1.0 + 0.22 * (time * 0.21).sin();
         let wind = fbm(x * 0.022 + time * 0.03, y * 0.05 - time * 0.01);
         let strands = fbm(x * 0.06 - time * 0.055, y * 0.09 + time * 0.01);
-        let rise = smoothstep(0.2, 1.0, down + 0.3 * (wind - 0.5));
-        let mut tone = rise * (0.3 + 0.8 * wind) * (0.55 + 0.6 * strands) * gust;
+        // A band through the middle that thins out to nothing at the top
+        // and the bottom, so the sky has no hard edge on either side.
+        let band = smoothstep(0.0, 0.5, down).powf(1.5) * smoothstep(1.0, 0.55, down);
+        let mut tone = band * (0.3 + 0.8 * wind) * (0.55 + 0.6 * strands) * gust;
         // The sky thins towards the left, where the greeting reads.
         tone *= 0.35 + 0.65 * smoothstep(0.1, 0.7, across);
         if let Some(pointer) = pointer {
@@ -248,6 +250,7 @@ pub fn picture(
     cover: Option<&egui::ColorImage>,
     ink: Color32,
     signal: Color32,
+    words_from: Option<f32>,
 ) {
     let dot = 3.0;
     let time = if crate::motion::reduced(ui.ctx()) {
@@ -291,6 +294,11 @@ pub fn picture(
             let luma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0;
             // Kept light enough that the words over it stay easy to read.
             tone = 0.36 * luma * (0.5 + 0.5 * plate) + 0.07 * plate;
+        }
+        // Behind the words, from `words_from` across, the dots thin out a
+        // long way so every line reads clearly over them.
+        if let Some(from) = words_from {
+            tone *= 1.0 - 0.75 * smoothstep(from - 0.08, from, u);
         }
         print(tone.clamp(0.0, 1.0), x, y)
     });
