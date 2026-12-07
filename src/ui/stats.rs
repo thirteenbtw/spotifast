@@ -15,7 +15,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let locale = app.locale;
     ui.add_space(8.0);
-    theme::text(ui, gettext(locale, "Stats"), theme::bold(28.0), palette.text);
+    theme::text(
+        ui,
+        gettext(locale, "Stats"),
+        theme::bold(28.0),
+        palette.text,
+    );
     if app
         .settings
         .statsfm_user
@@ -49,7 +54,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 Range::Months => gettext(locale, "Last 6 months"),
                 Range::Lifetime => gettext(locale, "All time"),
             };
-            if theme::soft_button(ui, &palette, None, &label, app.statsfm_range == range).clicked() {
+            if theme::soft_button(ui, &palette, None, &label, app.statsfm_range == range).clicked()
+            {
                 app.actions.push(Action::SetStatsRange(range));
             }
         }
@@ -81,11 +87,21 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         for (value, label) in [
             (thousands(minutes), gettext(locale, "minutes listened")),
             (thousands(stats.totals.streams), gettext(locale, "streams")),
-            (thousands(stats.totals.tracks), gettext(locale, "different songs")),
-            (thousands(stats.totals.artists), gettext(locale, "different artists")),
+            (
+                thousands(stats.totals.tracks),
+                gettext(locale, "different songs"),
+            ),
+            (
+                thousands(stats.totals.artists),
+                gettext(locale, "different artists"),
+            ),
         ] {
             Frame::new()
-                .fill(palette.surface.gamma_multiply(if palette.dark { 0.7 } else { 1.0 }))
+                .fill(
+                    palette
+                        .surface
+                        .gamma_multiply(if palette.dark { 0.7 } else { 1.0 }),
+                )
                 .stroke(Stroke::new(1.0, palette.outline))
                 .corner_radius(CornerRadius::same(theme::RADIUS + 2))
                 .inner_margin(Margin::symmetric(18, 14))
@@ -101,54 +117,66 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(16.0);
 
     if !stats.artists.is_empty() {
-        widgets::shelf(ui, &palette, "stats-artists", &gettext(locale, "Top artists"), |ui| {
-            for entry in &stats.artists {
-                let card = widgets::card(
-                    ui,
-                    app,
-                    entry.image.as_deref(),
-                    &format!("{}. {}", entry.position, entry.name),
-                    &streams_label(app, entry),
-                    widgets::CardCover::portrait(false),
-                );
-                if let Some(id) = &entry.spotify_id {
-                    if card.play {
-                        app.actions.push(Action::PlayContext {
-                            uri: format!("spotify:artist:{id}"),
-                            offset_uri: None,
-                            offset_index: None,
-                        });
-                    } else if card.clicked {
-                        app.actions.push(Action::Open(Page::Artist(id.clone())));
+        widgets::shelf(
+            ui,
+            &palette,
+            "stats-artists",
+            &gettext(locale, "Top artists"),
+            |ui| {
+                for entry in &stats.artists {
+                    let card = widgets::card(
+                        ui,
+                        app,
+                        entry.image.as_deref(),
+                        &format!("{}. {}", entry.position, entry.name),
+                        &streams_label(app, entry),
+                        widgets::CardCover::portrait(false),
+                    );
+                    if let Some(id) = &entry.spotify_id {
+                        if card.play {
+                            app.actions.push(Action::PlayContext {
+                                uri: format!("spotify:artist:{id}"),
+                                offset_uri: None,
+                                offset_index: None,
+                            });
+                        } else if card.clicked {
+                            app.actions.push(Action::Open(Page::Artist(id.clone())));
+                        }
                     }
                 }
-            }
-        });
+            },
+        );
     }
     if !stats.albums.is_empty() {
-        widgets::shelf(ui, &palette, "stats-albums", &gettext(locale, "Top albums"), |ui| {
-            for entry in &stats.albums {
-                let card = widgets::card(
-                    ui,
-                    app,
-                    entry.image.as_deref(),
-                    &format!("{}. {}", entry.position, entry.name),
-                    &entry.subtitle,
-                    widgets::CardCover::square(false),
-                );
-                if let Some(id) = &entry.spotify_id {
-                    if card.play {
-                        app.actions.push(Action::PlayContext {
-                            uri: format!("spotify:album:{id}"),
-                            offset_uri: None,
-                            offset_index: None,
-                        });
-                    } else if card.clicked {
-                        app.actions.push(Action::Open(Page::Album(id.clone())));
+        widgets::shelf(
+            ui,
+            &palette,
+            "stats-albums",
+            &gettext(locale, "Top albums"),
+            |ui| {
+                for entry in &stats.albums {
+                    let card = widgets::card(
+                        ui,
+                        app,
+                        entry.image.as_deref(),
+                        &format!("{}. {}", entry.position, entry.name),
+                        &entry.subtitle,
+                        widgets::CardCover::square(false),
+                    );
+                    if let Some(id) = &entry.spotify_id {
+                        if card.play {
+                            app.actions.push(Action::PlayContext {
+                                uri: format!("spotify:album:{id}"),
+                                offset_uri: None,
+                                offset_index: None,
+                            });
+                        } else if card.clicked {
+                            app.actions.push(Action::Open(Page::Album(id.clone())));
+                        }
                     }
                 }
-            }
-        });
+            },
+        );
     }
     if !stats.tracks.is_empty() {
         ui.add_space(8.0);
@@ -178,7 +206,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         theme::subtle(ui, &palette, &gettext(locale, "Statistics from"));
         if theme::link(ui, "stats.fm", theme::semibold(13.0), palette.secondary).clicked()
-            && let Some(user) = app.settings.statsfm_user.as_deref().and_then(crate::statsfm::user_id)
+            && let Some(user) = app
+                .settings
+                .statsfm_user
+                .as_deref()
+                .and_then(crate::statsfm::user_id)
         {
             app.actions
                 .push(Action::OpenUrl(format!("https://stats.fm/{user}")));
@@ -204,9 +236,13 @@ fn track_row(app: &mut App, ui: &mut egui::Ui, entry: &Entry) -> bool {
     );
     row.spacing_mut().item_spacing.x = 12.0;
     let place = format!("{}", entry.position);
-    row.allocate_ui_with_layout(vec2(28.0, height), Layout::right_to_left(Align::Center), |ui| {
-        theme::text(ui, place, theme::semibold(14.0), palette.secondary);
-    });
+    row.allocate_ui_with_layout(
+        vec2(28.0, height),
+        Layout::right_to_left(Align::Center),
+        |ui| {
+            theme::text(ui, place, theme::semibold(14.0), palette.secondary);
+        },
+    );
     widgets::cover(
         &mut row,
         &palette,
@@ -244,7 +280,11 @@ fn track_row(app: &mut App, ui: &mut egui::Ui, entry: &Entry) -> bool {
 
 /// "17 streams · 76 min", as much as stats.fm told.
 fn streams_label(app: &App, entry: &Entry) -> String {
-    let streams = format!("{} {}", thousands(entry.streams), gettext(app.locale, "streams"));
+    let streams = format!(
+        "{} {}",
+        thousands(entry.streams),
+        gettext(app.locale, "streams")
+    );
     if entry.played_ms > 0 {
         format!(
             "{streams} · {} {}",

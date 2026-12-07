@@ -241,8 +241,7 @@ pub fn app_icon_rgba(size: usize) -> Vec<u8> {
     // build.rs) replaces the drawn mark when it is there.
     #[cfg(local_app_icon)]
     {
-        const LOCAL_ICON: &[u8] =
-            include_bytes!("../packaging/windows/spotify-icon/icon-256.png");
+        const LOCAL_ICON: &[u8] = include_bytes!("../packaging/windows/spotify-icon/icon-256.png");
         if let Ok(picture) =
             image::load_from_memory_with_format(LOCAL_ICON, image::ImageFormat::Png)
         {

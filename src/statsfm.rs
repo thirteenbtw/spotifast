@@ -184,7 +184,10 @@ fn names(named: &[Named]) -> String {
         .join(", ")
 }
 
-fn entry<T>(top: TopJson<T>, describe: impl FnOnce(T) -> (String, String, Option<String>, ExternalIds)) -> Entry {
+fn entry<T>(
+    top: TopJson<T>,
+    describe: impl FnOnce(T) -> (String, String, Option<String>, ExternalIds),
+) -> Entry {
     let (name, subtitle, image, ids) = describe(top.what);
     Entry {
         position: top.position,
@@ -226,7 +229,11 @@ async fn get<T: serde::de::DeserializeOwned>(http: &reqwest::Client, path: &str)
 /// cut down to its last part.
 pub fn user_id(name: &str) -> Option<String> {
     let name = name.trim().trim_end_matches('/');
-    let name = name.rsplit('/').next().unwrap_or(name).trim_start_matches('@');
+    let name = name
+        .rsplit('/')
+        .next()
+        .unwrap_or(name)
+        .trim_start_matches('@');
     (!name.is_empty()).then(|| name.to_string())
 }
 
@@ -279,7 +286,12 @@ pub async fn fetch(http: &reqwest::Client, user: &str, range: Range) -> Result<S
             .into_iter()
             .map(|top| {
                 entry(top, |artist| {
-                    (artist.name, String::new(), artist.image, artist.external_ids)
+                    (
+                        artist.name,
+                        String::new(),
+                        artist.image,
+                        artist.external_ids,
+                    )
                 })
             })
             .collect(),
@@ -288,7 +300,12 @@ pub async fn fetch(http: &reqwest::Client, user: &str, range: Range) -> Result<S
             .into_iter()
             .map(|top| {
                 entry(top, |album| {
-                    (album.name, names(&album.artists), album.image, album.external_ids)
+                    (
+                        album.name,
+                        names(&album.artists),
+                        album.image,
+                        album.external_ids,
+                    )
                 })
             })
             .collect(),
@@ -304,7 +321,10 @@ mod tests {
     #[ignore = "talks to api.stats.fm"]
     fn a_public_profile_reads_whole() {
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        let http = reqwest::Client::builder().user_agent("Spotifast").build().unwrap();
+        let http = reqwest::Client::builder()
+            .user_agent("Spotifast")
+            .build()
+            .unwrap();
         let stats = runtime
             .block_on(fetch(&http, "sjoerd", Range::Weeks))
             .expect("the profile reads");

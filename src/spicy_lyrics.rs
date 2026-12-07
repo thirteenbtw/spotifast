@@ -85,7 +85,10 @@ pub async fn fetch(
         // A bad key, a spent limit or a busy server: say so in the log, and
         // never turn it into "no lyrics".
         let body = response.text().await.unwrap_or_default();
-        log::warn!("spicy lyrics answered {status}: {}", body.chars().take(300).collect::<String>());
+        log::warn!(
+            "spicy lyrics answered {status}: {}",
+            body.chars().take(300).collect::<String>()
+        );
         return crate::lyrics::previously_found(&path);
     }
     match response.json::<Value>().await {
@@ -379,14 +382,14 @@ mod tests {
     #[test]
     fn romanisation_translation_and_end_times_are_kept() {
         let json = serde_json::json!({"Body": {"Type": "Syllable", "source": "apple_music",
-            "Content": [{"Type": "Vocal",
-                "Lead": {"StartTime": 1.0, "EndTime": 2.5, "TranslatedText": "Hello",
-                    "Syllables": [
-                        {"Text": "こん", "StartTime": 1.0, "EndTime": 1.5, "IsPartOfWord": true,
-                         "TransliteratedText": "kon", "TransliteratedIsPartOfWord": true},
-                        {"Text": "にちは", "StartTime": 1.5, "EndTime": 2.5,
-                         "TransliteratedText": "nichiwa"}
-                    ]}}]}});
+        "Content": [{"Type": "Vocal",
+            "Lead": {"StartTime": 1.0, "EndTime": 2.5, "TranslatedText": "Hello",
+                "Syllables": [
+                    {"Text": "こん", "StartTime": 1.0, "EndTime": 1.5, "IsPartOfWord": true,
+                     "TransliteratedText": "kon", "TransliteratedIsPartOfWord": true},
+                    {"Text": "にちは", "StartTime": 1.5, "EndTime": 2.5,
+                     "TransliteratedText": "nichiwa"}
+                ]}}]}});
         let line = &parse(&json).unwrap().lines[0];
         assert_eq!(line.romanized.as_deref(), Some("konnichiwa"));
         assert_eq!(line.translation.as_deref(), Some("Hello"));

@@ -48,7 +48,11 @@ pub enum Request {
     Connect(App),
     /// Trade the approved token for a session.
     Finish { app: App, token: String },
-    NowPlaying { app: App, session: String, track: Track },
+    NowPlaying {
+        app: App,
+        session: String,
+        track: Track,
+    },
     Scrobble {
         app: App,
         session: String,
@@ -62,9 +66,15 @@ pub enum Request {
 #[derive(Clone, Debug)]
 pub enum Answer {
     /// Approve `token` at `url`, then finish connecting.
-    Approve { token: String, url: String },
+    Approve {
+        token: String,
+        url: String,
+    },
     /// Connected as `user` with `session`.
-    Connected { user: String, session: String },
+    Connected {
+        user: String,
+        session: String,
+    },
     Failed(String),
 }
 

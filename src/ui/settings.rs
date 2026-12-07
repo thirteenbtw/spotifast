@@ -1469,10 +1469,7 @@ fn show_column(app: &mut App, ui: &mut egui::Ui) {
                     "Approve Spotifast on the Last.fm page that opened, then press Finish.",
                 )
                 .to_string(),
-                (Some(user), None, None) => format!(
-                    "{} {user}",
-                    gettext(locale, "Scrobbling as")
-                ),
+                (Some(user), None, None) => format!("{} {user}", gettext(locale, "Scrobbling as")),
                 (None, None, None) => gettext(locale, "Not connected.").to_string(),
             },
         ),
@@ -1513,7 +1510,13 @@ fn show_column(app: &mut App, ui: &mut egui::Ui) {
                 false
             };
             filtered_row(ui, &palette, &needle, &lastfm, &lastfm_rows[0], |ui| {
-                if secret_field(ui, &mut app.settings.lastfm_key, "lastfm-key", "API key", false) {
+                if secret_field(
+                    ui,
+                    &mut app.settings.lastfm_key,
+                    "lastfm-key",
+                    "API key",
+                    false,
+                ) {
                     changed = true;
                 }
             });
@@ -1548,8 +1551,13 @@ fn show_column(app: &mut App, ui: &mut egui::Ui) {
                         app.actions.push(Action::LastFmConnect);
                     }
                     if app.settings.lastfm_session.is_none()
-                        && theme::pill_button(ui, &palette, &gettext(locale, "Get an API account"), false)
-                            .clicked()
+                        && theme::pill_button(
+                            ui,
+                            &palette,
+                            &gettext(locale, "Get an API account"),
+                            false,
+                        )
+                        .clicked()
                     {
                         app.actions.push(Action::OpenUrl(
                             "https://www.last.fm/api/account/create".into(),

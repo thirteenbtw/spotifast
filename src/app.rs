@@ -14246,9 +14246,9 @@ impl App {
             Action::LastFmConnect => {
                 self.lastfm_problem = None;
                 match self.last_fm_app() {
-                    Some(app) => self
-                        .backend
-                        .send(Command::LastFm(Box::new(crate::lastfm::Request::Connect(app)))),
+                    Some(app) => self.backend.send(Command::LastFm(Box::new(
+                        crate::lastfm::Request::Connect(app),
+                    ))),
                     None => {
                         self.lastfm_problem =
                             Some("Paste the Last.fm API key and shared secret first.".into());
@@ -14258,9 +14258,11 @@ impl App {
             Action::LastFmFinish => {
                 if let (Some(app), Some(token)) = (self.last_fm_app(), self.lastfm_token.clone()) {
                     self.lastfm_problem = None;
-                    self.backend.send(Command::LastFm(Box::new(
-                        crate::lastfm::Request::Finish { app, token },
-                    )));
+                    self.backend
+                        .send(Command::LastFm(Box::new(crate::lastfm::Request::Finish {
+                            app,
+                            token,
+                        })));
                 }
             }
             Action::SetStatsRange(range) => {
