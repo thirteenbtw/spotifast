@@ -32,13 +32,6 @@ use std::sync::Mutex;
 /// The version this build is.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Whether this build updates itself from Spotifast's own releases. This
-/// fork does not: those releases would replace it with upstream Spotifast
-/// and its changes would be gone. It is updated from source instead, with
-/// `scripts/update-fork.ps1`, which merges upstream into the fork and builds.
-/// Tests keep it on, so upstream's own update tests still run as written.
-pub const SELF_UPDATE: bool = cfg!(test);
-
 /// Where the release files are.
 const DOWNLOADS: &str = "https://github.com/crmne/spotifast/releases/download";
 
@@ -51,15 +44,17 @@ pub const CONFIG: UpdateConfig = UpdateConfig {
         executable_names: &["Spotifast"],
         legacy_bundle_names: &[],
     },
-    // Releases publish an Ed25519 signature for checksums.txt. Require it
-    // before downloading an update, using the release workflow's public key.
-    publisher_key: Some(include_str!("../assets/update-public-key.hex")),
+    // This fork updates from its own releases, never from crmne/spotifast's,
+    // which would replace it with upstream and lose its changes. Its
+    // releases (.github/workflows/fork-release.yml) sign checksums.txt with
+    // the fork's own key, so an upstream release never verifies here.
+    publisher_key: Some(include_str!("../assets/fork-update-public-key.hex")),
     // Releases build their AppImages before publishing, so the signed
     // checksums.txt lists them (#737): an AppImage replaces itself with the
     // next one.
     appimage: true,
     ..UpdateConfig::new(
-        "crmne/spotifast",
+        "thirteenbtw/spotifast",
         "Spotifast",
         "spotifast",
         env!("CARGO_PKG_VERSION"),

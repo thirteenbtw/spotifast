@@ -116,7 +116,11 @@ pub(super) fn stage(arrived: f32, edge0: f32, edge1: f32) -> f32 {
 /// the window so it stays right while the window grows or shrinks.
 pub(crate) fn note_player_cover(ctx: &egui::Context, cover: Rect) {
     let screen = ctx.content_rect();
-    let offset = [cover.left() - screen.left(), screen.bottom() - cover.bottom(), cover.width()];
+    let offset = [
+        cover.left() - screen.left(),
+        screen.bottom() - cover.bottom(),
+        cover.width(),
+    ];
     ctx.data_mut(|data| data.insert_temp(egui::Id::new("player-bar-cover"), offset));
 }
 
@@ -150,7 +154,9 @@ pub(super) fn leaving(app: &mut App, ctx: &egui::Context, arrived: f32) {
     };
     let from = ctx
         .data(|data| data.get_temp::<Rect>(egui::Id::new("fullscreen-cover-place")))
-        .unwrap_or_else(|| Rect::from_center_size(screen.center(), Vec2::splat(screen.height() * 0.5)));
+        .unwrap_or_else(|| {
+            Rect::from_center_size(screen.center(), Vec2::splat(screen.height() * 0.5))
+        });
     egui::Area::new(egui::Id::new("fullscreen-leaving"))
         .order(egui::Order::Foreground)
         .fixed_pos(screen.min)
@@ -318,7 +324,11 @@ fn cover_controls(app: &mut App, ui: &mut egui::Ui, cover: Rect, now: &crate::ap
     let close_at = pos2(cover.center().x + step / 2.0, pill_y);
     if fade > 0.0 {
         let disc = |alpha: f32| Color32::from_white_alpha((alpha * fade) as u8);
-        painter.circle_filled(lyrics_at, icon * 1.15, disc(if hidden { 34.0 } else { 80.0 }));
+        painter.circle_filled(
+            lyrics_at,
+            icon * 1.15,
+            disc(if hidden { 34.0 } else { 80.0 }),
+        );
         painter.circle_filled(close_at, icon * 1.15, disc(34.0));
     }
     if glyph_button(
@@ -357,7 +367,11 @@ fn cover_controls(app: &mut App, ui: &mut egui::Ui, cover: Rect, now: &crate::ap
         if glyph_button(
             ui,
             id.with("heart"),
-            if saved { Icon::HeartFilled } else { Icon::Heart },
+            if saved {
+                Icon::HeartFilled
+            } else {
+                Icon::Heart
+            },
             pos2(cover.center().x, cover.center().y - side * 0.03),
             heart,
             Color32::from_white_alpha(235),
@@ -467,12 +481,7 @@ fn cover_controls(app: &mut App, ui: &mut egui::Ui, cover: Rect, now: &crate::ap
 
 /// A thin rounded bar to drag along: its track, its fill to `fraction`, and
 /// the value the pointer chose while it is pressed or released on it.
-fn thin_bar(
-    ui: &egui::Ui,
-    id: egui::Id,
-    bar: Rect,
-    fraction: f32,
-) -> (Option<f32>, Option<f32>) {
+fn thin_bar(ui: &egui::Ui, id: egui::Id, bar: Rect, fraction: f32) -> (Option<f32>, Option<f32>) {
     let hit = bar.expand2(vec2(0.0, 9.0));
     let response = ui
         .interact(hit, id, Sense::click_and_drag())
@@ -491,7 +500,10 @@ fn thin_bar(
     painter.rect_filled(bar, rounding, Color32::from_white_alpha(70));
     let shown = dragging.unwrap_or(fraction);
     painter.rect_filled(
-        Rect::from_min_max(bar.min, pos2(bar.left() + bar.width() * shown, bar.bottom())),
+        Rect::from_min_max(
+            bar.min,
+            pos2(bar.left() + bar.width() * shown, bar.bottom()),
+        ),
         rounding,
         Color32::WHITE,
     );
@@ -526,7 +538,8 @@ fn progress(app: &mut App, ui: &mut egui::Ui, cover: Rect, y: f32, now: &crate::
     if let Some(value) = released {
         app.seek_preview = None;
         if duration > 0 {
-            app.actions.push(Action::Seek((value * duration as f32) as u32));
+            app.actions
+                .push(Action::Seek((value * duration as f32) as u32));
         }
     }
     let shown = app.seek_preview.unwrap_or(fraction);
@@ -572,7 +585,8 @@ fn volume(app: &mut App, ui: &mut egui::Ui, cover: Rect, y: f32, now: &crate::ap
     }
     if let Some(value) = released {
         app.volume_preview = None;
-        app.actions.push(Action::SetVolume((value * 100.0).round() as u8));
+        app.actions
+            .push(Action::SetVolume((value * 100.0).round() as u8));
     }
     let level = dragging.unwrap_or(shown);
     let icon = match (level * 100.0).round() as u8 {
@@ -637,7 +651,10 @@ pub(super) fn corner(app: &mut App, ui: &mut egui::Ui, rect: Rect, idle: bool) {
     let step = 46.0;
     let count = buttons.len() as f32;
     let pill = Rect::from_min_size(
-        pos2(rect.right() - 32.0 - step * count, rect.bottom() - 32.0 - 46.0),
+        pos2(
+            rect.right() - 32.0 - step * count,
+            rect.bottom() - 32.0 - 46.0,
+        ),
         vec2(step * count, 46.0),
     );
     if fade > 0.0 {

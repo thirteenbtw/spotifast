@@ -485,7 +485,9 @@ fn with_cover(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: f32) {
         if app.show_queue_panel {
             // The cover docks left; the lyrics take the middle that remains.
             let room = lyrics_end - below.left();
-            let side = (room * 0.42).min(below.height() - caption).clamp(160.0, 520.0);
+            let side = (room * 0.42)
+                .min(below.height() - caption)
+                .clamp(160.0, 520.0);
             let column = Rect::from_min_size(
                 pos2(below.left(), below.center().y - (side + caption) / 2.0),
                 vec2(side, side + caption),
@@ -1043,18 +1045,15 @@ fn interlude_dots(
             rect.left() + radius + step * dot as f32,
             rect.center().y - hop,
         );
-        let color = blend(
-            Color32::from_white_alpha(70),
-            Color32::WHITE,
-            filled,
-        )
-        .gamma_multiply(open);
+        let color =
+            blend(Color32::from_white_alpha(70), Color32::WHITE, filled).gamma_multiply(open);
         painter.circle_filled(centre, radius, color);
     }
     if resting {
         ctx.request_repaint_after(std::time::Duration::from_millis(16));
         if follow {
-            let above = (ui.clip_rect().height() * FULL_SUNG_LINE_AT - rect.height() / 2.0).max(0.0);
+            let above =
+                (ui.clip_rect().height() * FULL_SUNG_LINE_AT - rect.height() / 2.0).max(0.0);
             let target = Rect::from_min_max(pos2(rect.left(), rect.top() - above), rect.max);
             ui.scroll_to_rect_animation(target, Some(Align::Min), animation);
         }
@@ -1120,7 +1119,10 @@ const LETTER_HOP: f32 = 0.07;
 /// `galley` with each letter raised by its entry in `lifts`, one per
 /// character of the galley's text. The letters' drawn quads move with
 /// them; nothing is laid out again.
-fn hop_letters(mut galley: std::sync::Arc<egui::Galley>, lifts: &[f32]) -> std::sync::Arc<egui::Galley> {
+fn hop_letters(
+    mut galley: std::sync::Arc<egui::Galley>,
+    lifts: &[f32],
+) -> std::sync::Arc<egui::Galley> {
     let chars: Vec<char> = galley.job.text.chars().collect();
     let mut cursor = 0;
     let galley_mut = std::sync::Arc::make_mut(&mut galley);
@@ -1339,9 +1341,19 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                 .and_then(|line| line.at_ms)
                 .filter(|first| lyrics.synced && *first >= INTERLUDE_MS)
                 .map(|first| (0, first));
-            let inside = |gap: Option<(u32, u32)>| gap.filter(|(from, to)| (*from..*to).contains(&position));
+            let inside =
+                |gap: Option<(u32, u32)>| gap.filter(|(from, to)| (*from..*to).contains(&position));
             if let Some(gap) = intro {
-                interlude_dots(ui, ("intro", &now.uri), size, gap, inside(Some(gap)).is_some(), position, follow, animation);
+                interlude_dots(
+                    ui,
+                    ("intro", &now.uri),
+                    size,
+                    gap,
+                    inside(Some(gap)).is_some(),
+                    position,
+                    follow,
+                    animation,
+                );
             }
             for (index, line) in lyrics.lines.iter().enumerate() {
                 let gap = interlude_after(index);
@@ -1349,7 +1361,16 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                 // A line with no words is drawn as its interlude's dots.
                 if lyrics.synced && line.text.trim().is_empty() && gap.is_some() {
                     if let Some(gap) = gap {
-                        interlude_dots(ui, ("line", &now.uri, index), size, gap, resting, position, follow, animation);
+                        interlude_dots(
+                            ui,
+                            ("line", &now.uri, index),
+                            size,
+                            gap,
+                            resting,
+                            position,
+                            follow,
+                            animation,
+                        );
                     }
                     continue;
                 }
@@ -1428,12 +1449,16 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                 if extras.translated
                     && let Some(translation) = &line.translation
                 {
-                    rows.push(quiet_row(ui, translation, theme::regular(size * 0.46), 0.75));
+                    rows.push(quiet_row(
+                        ui,
+                        translation,
+                        theme::regular(size * 0.46),
+                        0.75,
+                    ));
                 }
-                let height = galley.size().y
-                    + rows.iter().map(|row| row.size().y + 2.0).sum::<f32>();
-                let (rect, response) =
-                    ui.allocate_exact_size(vec2(wrap, height), Sense::click());
+                let height =
+                    galley.size().y + rows.iter().map(|row| row.size().y + 2.0).sum::<f32>();
+                let (rect, response) = ui.allocate_exact_size(vec2(wrap, height), Sense::click());
                 let edge = ((rect.center().y - viewport.top())
                     .min(viewport.bottom() - rect.center().y)
                     / (size * 2.0))
@@ -1465,14 +1490,24 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                     app.actions.push(Action::FollowLyrics);
                 }
                 if is_active && follow {
-                    let above =
-                        (ui.clip_rect().height() * FULL_SUNG_LINE_AT - rect.height() / 2.0).max(0.0);
-                    let target = Rect::from_min_max(pos2(rect.left(), rect.top() - above), rect.max);
+                    let above = (ui.clip_rect().height() * FULL_SUNG_LINE_AT - rect.height() / 2.0)
+                        .max(0.0);
+                    let target =
+                        Rect::from_min_max(pos2(rect.left(), rect.top() - above), rect.max);
                     ui.scroll_to_rect_animation(target, Some(Align::Min), animation);
                 }
                 ui.add_space(size * 0.6);
                 if let Some(gap) = gap {
-                    interlude_dots(ui, ("after", &now.uri, index), size, gap, resting, position, follow, animation);
+                    interlude_dots(
+                        ui,
+                        ("after", &now.uri, index),
+                        size,
+                        gap,
+                        resting,
+                        position,
+                        follow,
+                        animation,
+                    );
                 }
             }
             // Words without timing can only be followed by the clock: sit

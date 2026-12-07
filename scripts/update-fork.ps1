@@ -4,14 +4,16 @@
   собирает release и, если найдена установленная копия, заменяет её.
 
 .DESCRIPTION
-  Встроенное автообновление в этой сборке выключено (updates::SELF_UPDATE),
-  потому что оно ставит официальный релиз crmne/spotifast поверх форка и
-  правки пропадают. Вместо него запускай этот скрипт из папки репозитория:
+  Приложение обновляется само из релизов этого форка (thirteenbtw/spotifast),
+  а не из crmne/spotifast, иначе правки пропали бы. Релиз собирает GitHub
+  Actions (.github/workflows/fork-release.yml) при каждом push в ветку форка.
+  Этот скрипт подтягивает свежий апстрим: запускай его из папки репозитория:
 
     powershell -ExecutionPolicy Bypass -File scripts\update-fork.ps1
 
-  Шаги: git fetch апстрима -> git merge в текущую ветку -> cargo build
-  --release -> копирование spotifast.exe в папку установки -> git push в форк.
+  Шаги: git pull ветки из форка -> git fetch апстрима -> git merge в текущую
+  ветку -> cargo build --release -> копирование spotifast.exe в папку
+  установки -> git push в форк, после которого GitHub выпускает релиз для всех.
   При конфликте слияния скрипт останавливается и ничего не собирает.
 
 .PARAMETER InstallDir
@@ -50,6 +52,9 @@ if (git status --porcelain --untracked-files=no) {
 }
 
 $branch = git rev-parse --abbrev-ref HEAD
+if ((git remote) -contains "fork") {
+    Run "Подтягиваю $branch из fork" { git pull --ff-only fork $branch }
+}
 $before = git rev-parse HEAD
 Run "Получаю $Upstream/$UpstreamBranch" { git fetch $Upstream $UpstreamBranch }
 
@@ -95,6 +100,8 @@ if ($InstallDir) {
         }
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
     Copy-Item $exe $target -Force
+    # Без этого маркера рядом с exe приложение не обновляется само.
+    Copy-Item (Join-Path (Get-Location) "packaging\spotifast-portable.txt") $InstallDir -Force
     Write-Host "Установлено: $target" -ForegroundColor Green
 } else {
     Write-Host "Готово: $exe" -ForegroundColor Green

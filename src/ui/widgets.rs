@@ -3049,7 +3049,9 @@ fn shelf_cards(ui: &mut Ui, id: &str, add_contents: impl FnOnce(&mut Ui)) {
     let target_id = egui::Id::new(("shelf-page-target", id));
     let last_id = target_id.with("last-offset");
     let target = ctx.data(|data| data.get_temp::<f32>(target_id));
-    let last = ctx.data(|data| data.get_temp::<f32>(last_id)).unwrap_or(0.0);
+    let last = ctx
+        .data(|data| data.get_temp::<f32>(last_id))
+        .unwrap_or(0.0);
     // Follows the row's own offset while idle, so a page always slides from
     // where the row is.
     let slid = ctx.animate_value_with_time(
@@ -3100,7 +3102,12 @@ fn shelf_cards(ui: &mut Ui, id: &str, add_contents: impl FnOnce(&mut Ui)) {
     let centre_y = rect.top() + CARD_ART / 2.0 + 12.0;
     let arrows = [
         (offset > 0.5, Icon::ChevronLeft, rect.left() + 8.0, -page),
-        (offset < max - 0.5, Icon::ChevronRight, rect.right() - 8.0 - SHELF_ARROW_SIZE, page),
+        (
+            offset < max - 0.5,
+            Icon::ChevronRight,
+            rect.right() - 8.0 - SHELF_ARROW_SIZE,
+            page,
+        ),
     ];
     for (index, (shown, icon, left, step)) in arrows.into_iter().enumerate() {
         if !shown {
@@ -3119,8 +3126,10 @@ fn shelf_cards(ui: &mut Ui, id: &str, add_contents: impl FnOnce(&mut Ui)) {
         let painter = ui.painter().with_clip_rect(rect);
         painter.circle_filled(button.center(), SHELF_ARROW_SIZE / 2.0, fill);
         let glyph = SHELF_ARROW_SIZE * 0.5;
-        icon.image(egui::Color32::WHITE, glyph)
-            .paint_at(ui, Rect::from_center_size(button.center(), Vec2::splat(glyph)));
+        icon.image(egui::Color32::WHITE, glyph).paint_at(
+            ui,
+            Rect::from_center_size(button.center(), Vec2::splat(glyph)),
+        );
         if response.clicked() {
             let from = target.unwrap_or(offset);
             let to = (from + step).clamp(0.0, max);

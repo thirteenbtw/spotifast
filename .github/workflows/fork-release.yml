@@ -1,0 +1,182 @@
+name: Fork release
+
+# Publishes this fork's Windows build as a GitHub release, signed with the
+# fork's own key (assets/fork-update-public-key.hex), so every copy of the
+# fork updates itself from here and never from crmne/spotifast.
+#
+# Upstream changes come in through scripts/update-fork.ps1, which merges
+# crmne/spotifast's main into the branch and pushes it: that push releases.
+#
+# Versions: the fork numbers its releases after upstream's version, with
+# two more digits on the patch number. Upstream 0.17.3 becomes 0.17.301,
+# 0.17.302 and so on, so each fork release is newer than the last one and
+# the next upstream version (0.17.4 -> 0.17.401) is newer still.
+
+on:
+  push:
+    branches: [feature/autohide-sidebar-spicy-lyrics]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fork-release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  TARGET: x86_64-pc-windows-msvc
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      sha: ${{ steps.version.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - id: version
+        name: Next fork version
+        shell: bash
+        run: |
+          sha=$(git rev-parse HEAD)
+          if git tag --points-at "$sha" | grep -q '^v'; then
+            echo "This commit is already released: $(git tag --points-at "$sha" | tr '\n' ' ')"
+            echo "sha=$sha" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          upstream=$(grep -m1 -E '^version[[:space:]]*=' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
+          IFS=. read -r major minor patch <<< "${upstream%%-*}"
+          low=$((patch * 100))
+          last=$low
+          for tag in $(git tag --list "v$major.$minor.*"); do
+            p=${tag#"v$major.$minor."}
+            [[ "$p" =~ ^[0-9]+$ ]] || continue
+            if (( p > low && p < low + 100 && p > last )); then last=$p; fi
+          done
+          next=$((last + 1))
+          if (( next >= low + 100 )); then
+            echo "::error::No fork versions left after upstream $upstream"
+            exit 1
+          fi
+          version="$major.$minor.$next"
+          echo "Upstream $upstream, fork release $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: version
+    if: needs.version.outputs.version != ''
+    runs-on: windows-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+      # The binary reports the crate's version, and the updater checks that
+      # the downloaded one says the release's version, so the build carries it.
+      - name: Set the fork version
+        shell: pwsh
+        run: |
+          $toml = Get-Content Cargo.toml -Raw
+          $regex = [regex]'(?m)^version = "[^"]+"'
+          $toml = $regex.Replace($toml, "version = `"$env:VERSION`"", 1)
+          [IO.File]::WriteAllText("$PWD\Cargo.toml", $toml)
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ env.TARGET }}
+      - run: rustup target add ${{ env.TARGET }}
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - run: cargo build --release --target ${{ env.TARGET }}
+      - name: Check the binary
+        shell: pwsh
+        run: |
+          $binary = "target\$env:TARGET\release\spotifast.exe"
+          $reported = (& $binary --version | Out-String).Trim()
+          if ($reported -ne "spotifast $env:VERSION") { throw "The binary reports '$reported', expected spotifast $env:VERSION" }
+      # The layout the updater unpacks: spotifast-v<version>-<target>.zip
+      # holding a folder of the same name with spotifast.exe and the portable
+      # marker beside it.
+      - name: Package
+        shell: bash
+        run: |
+          name="spotifast-v${VERSION}-${TARGET}"
+          mkdir -p "dist/$name"
+          cp "target/${TARGET}/release/spotifast.exe" "dist/$name/"
+          cp README.md LICENSE packaging/spotifast-portable.txt "dist/$name/"
+          cd dist
+          7z a "$name.zip" "$name"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*.zip
+          if-no-files-found: error
+
+  publish:
+    needs: [version, windows]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: dist
+      # checksums.txt in sha256sum format, and checksums.txt.sig: the raw
+      # 64-byte Ed25519 signature over its exact bytes, which the updater
+      # checks against assets/fork-update-public-key.hex before downloading.
+      - name: Sign checksums
+        env:
+          FORK_UPDATE_SIGNING_KEY: ${{ secrets.FORK_UPDATE_SIGNING_KEY }}
+        run: |
+          if [ -z "$FORK_UPDATE_SIGNING_KEY" ]; then
+            echo "::error::Add the FORK_UPDATE_SIGNING_KEY secret (the private key PEM) in Settings > Secrets and variables > Actions"
+            exit 1
+          fi
+          cd dist
+          sha256sum -- *.zip > checksums.txt
+          cat checksums.txt
+          key="$RUNNER_TEMP/key.pem"
+          umask 077
+          printf '%s\n' "$FORK_UPDATE_SIGNING_KEY" > "$key"
+          openssl pkeyutl -sign -rawin -inkey "$key" -in checksums.txt -out checksums.txt.sig
+          # The key must be the one the app trusts.
+          derived=$(openssl pkey -in "$key" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
+          rm -f "$key"
+          expected=$(tr -d ' \r\n' < ../assets/fork-update-public-key.hex)
+          if [ "$derived" != "$expected" ]; then
+            echo "::error::FORK_UPDATE_SIGNING_KEY does not match assets/fork-update-public-key.hex"
+            exit 1
+          fi
+          test "$(stat -c %s checksums.txt.sig)" -eq 64
+          # Check the signature with the committed public key alone.
+          printf '302a300506032b6570032100%s' "$expected" | xxd -r -p > "$RUNNER_TEMP/public.der"
+          openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey "$RUNNER_TEMP/public.der" \
+            -in checksums.txt -sigfile checksums.txt.sig
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.version.outputs.sha }}
+        run: |
+          {
+            echo "Spotifast fork build $VERSION, from commit $SHA."
+            echo
+            echo "Windows x64: download the zip, unpack it anywhere and run spotifast.exe."
+            echo "It updates itself from this fork's releases from then on."
+          } > notes.md
+          gh release create "v$VERSION" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$SHA" \
+            --title "Spotifast fork $VERSION" \
+            --notes-file notes.md \
+            --latest

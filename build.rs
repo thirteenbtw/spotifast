@@ -51,7 +51,9 @@ fn main() {
     const LOCAL_ICON_DIR: &str = "packaging/windows/spotify-icon";
     println!("cargo:rustc-check-cfg=cfg(local_app_icon)");
     println!("cargo:rerun-if-changed={LOCAL_ICON_DIR}");
-    let local_icon = std::path::Path::new(LOCAL_ICON_DIR).join("icon-256.png").is_file();
+    let local_icon = std::path::Path::new(LOCAL_ICON_DIR)
+        .join("icon-256.png")
+        .is_file();
     if local_icon {
         println!("cargo:rustc-cfg=local_app_icon");
     }
