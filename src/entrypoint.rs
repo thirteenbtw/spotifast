@@ -489,9 +489,7 @@ pub(crate) fn run() -> eframe::Result<()> {
     // opens, when it installs on its own. The helper relaunches the new
     // version with this launch's link and options; it shows the window,
     // as every restart after an update does, to confirm it started.
-    // The fork installs no downloaded release over itself, not even one an
-    // upstream copy sharing its data folder left waiting.
-    if guarded && spotifast::updates::SELF_UPDATE {
+    if guarded {
         let newest_run = spotifast::updates::policy::newest_run(
             spotifast::updates::VERSION,
             settings.newest_run.as_deref(),

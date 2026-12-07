@@ -14705,16 +14705,6 @@ impl App {
     }
 
     fn check_for_updates(&mut self, manual: bool) {
-        // The fork never fetches upstream's releases, which would replace it.
-        if !crate::updates::SELF_UPDATE {
-            if manual {
-                self.toast(gettext(
-                    self.locale,
-                    "This build updates from source: run scripts/update-fork.ps1 in its folder.",
-                ));
-            }
-            return;
-        }
         if self.update_checking
             || (self.offline && self.update_source.is_github())
             || !matches!(
