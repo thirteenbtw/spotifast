@@ -15,9 +15,10 @@
   При конфликте слияния скрипт останавливается и ничего не собирает.
 
 .PARAMETER InstallDir
-  Куда положить собранный spotifast.exe. По умолчанию
-  %LOCALAPPDATA%\Programs\Spotifast, если там уже есть spotifast.exe;
-  иначе exe остаётся в target\release.
+  Куда положить собранный spotifast.exe. По умолчанию это папка, из которой
+  сейчас запущен spotifast.exe (если это не target\release этого репозитория).
+  Если он не запущен, то %LOCALAPPDATA%\Programs\Spotifast, если там уже есть
+  spotifast.exe; иначе exe остаётся в target\release.
 
 .PARAMETER Upstream
   Remote апстрима (по умолчанию origin = crmne/spotifast).
@@ -70,6 +71,14 @@ if ((git rev-parse HEAD) -eq $before) {
 Run "Собираю release" { cargo build --release }
 $exe = Join-Path (Get-Location) "target\release\spotifast.exe"
 
+if (-not $InstallDir) {
+    $running = Get-Process spotifast -ErrorAction SilentlyContinue | Where-Object Path | Select-Object -First 1
+    if ($running) {
+        $runningDir = Split-Path -Parent $running.Path
+        $releaseDir = Split-Path -Parent $exe
+        if ($runningDir.TrimEnd('\') -ine $releaseDir.TrimEnd('\')) { $InstallDir = $runningDir }
+    }
+}
 if (-not $InstallDir) {
     $default = Join-Path $env:LOCALAPPDATA "Programs\Spotifast"
     if (Test-Path (Join-Path $default "spotifast.exe")) { $InstallDir = $default }
