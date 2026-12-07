@@ -4426,6 +4426,9 @@ msgstr "Статистика от"
 msgid "min"
 msgstr "мин"
 
+msgid "This build updates from source: run scripts/update-fork.ps1 in its folder."
+msgstr "Эта сборка обновляется из исходников: запусти scripts/update-fork.ps1 в её папке."
+
 #~ msgid "Otherwise it installs the next time Spotifast starts."
 #~ msgstr "Иначе оно установится при следующем запуске Spotifast."
 

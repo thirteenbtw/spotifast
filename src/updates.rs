@@ -32,6 +32,13 @@ use std::sync::Mutex;
 /// The version this build is.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Whether this build updates itself from Spotifast's own releases. This
+/// fork does not: those releases would replace it with upstream Spotifast
+/// and its changes would be gone. It is updated from source instead, with
+/// `scripts/update-fork.ps1`, which merges upstream into the fork and builds.
+/// Tests keep it on, so upstream's own update tests still run as written.
+pub const SELF_UPDATE: bool = cfg!(test);
+
 /// Where the release files are.
 const DOWNLOADS: &str = "https://github.com/crmne/spotifast/releases/download";
 
