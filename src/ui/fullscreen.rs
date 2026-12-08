@@ -273,7 +273,7 @@ fn glyph_button(
     let hit = Rect::from_center_size(centre, Vec2::splat(size + 14.0));
     let mut response = ui.interact(hit, id, Sense::click());
     response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), tooltip)
+        egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), tooltip)
     });
     if fade <= 0.0 {
         return response;

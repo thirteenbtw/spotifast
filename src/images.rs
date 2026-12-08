@@ -958,7 +958,7 @@ impl LyricsBackdrop {
                 Ok(Ok(image)) => {
                     self.opaque = image
                         .as_ref()
-                        .is_some_and(|image| image.pixels.iter().all(|pixel| pixel.a() == 255));
+                        .is_some_and(|image| image.pixels().iter().all(|pixel| pixel.a() == 255));
                     self.texture = image.map(|image| {
                         ctx.load_texture("lyrics-backdrop", image, egui::TextureOptions::LINEAR)
                     });
@@ -1365,7 +1365,7 @@ impl ImageLoader for CoverScaler {
             .map(|slot| match slot {
                 Slot::Ready {
                     result: Ok(image), ..
-                } => image.pixels.len() * 4,
+                } => image.pixels().len() * 4,
                 _ => 0,
             })
             .sum()
@@ -1444,7 +1444,7 @@ mod tests {
 
     fn artwork_test_loader(runtime: &tokio::runtime::Runtime, dir: PathBuf) -> ArtLoader {
         ArtLoader::new(
-            reqwest::Client::builder()
+            crate::http::plain_builder()
                 .no_proxy()
                 .timeout(Duration::from_secs(10))
                 .build()
@@ -1858,7 +1858,7 @@ mod tests {
                         "softening must not restart the byte loader"
                     );
                     if let Some(texture) = texture {
-                        assert_eq!(texture.size(), [256, 256]);
+                        assert_eq!(texture.resolution(), [256, 256]);
                         break;
                     }
                     tokio::time::sleep(Duration::from_millis(1)).await;
@@ -1969,14 +1969,14 @@ mod tests {
         let mut bytes = std::io::Cursor::new(Vec::new());
         image.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
         let background = blurred_background(bytes.get_ref(), LYRICS_BLUR).expect("valid artwork");
-        assert_eq!(background.size, [256, 128]);
-        let center = background.pixels[64 * 256 + 128];
+        assert_eq!(background.resolution(), [256, 128]);
+        let center = background.pixels()[64 * 256 + 128];
         assert!(
             center.r() > 40 && center.b() > 40,
             "the edge must be blurred: {center:?}"
         );
         assert!(
-            background.pixels[0].r() > 240,
+            background.pixels()[0].r() > 240,
             "the cover's colors remain recognizable"
         );
         assert!(blurred_background(b"broken artwork", LYRICS_BLUR).is_none());
@@ -1994,7 +1994,7 @@ mod tests {
             .build()
             .expect("a runtime to hand the loader");
         let loader = ArtLoader::new(
-            reqwest::Client::new(),
+            crate::http::plain_client(),
             runtime.handle().clone(),
             dir.clone(),
         );
@@ -2250,7 +2250,7 @@ mod tests {
             .build()
             .expect("a runtime to hand the loader");
         let loader = ArtLoader::new(
-            reqwest::Client::new(),
+            crate::http::plain_client(),
             runtime.handle().clone(),
             dir.clone(),
         );
@@ -2519,7 +2519,7 @@ mod tests {
             .build()
             .expect("a runtime for eviction");
         let loader = ArtLoader::new(
-            reqwest::Client::new(),
+            crate::http::plain_client(),
             runtime.handle().clone(),
             dir.clone(),
         );
@@ -2610,13 +2610,13 @@ mod tests {
             }
         });
         let small = scaled(stripes.clone().into(), 60);
-        assert_eq!(small.size, [60, 30]);
+        assert_eq!(small.resolution(), [60, 30]);
         // Five stripes to a pixel average out to grey rather than landing on
         // whichever stripe a plain sample would hit.
-        let [r, _, _, _] = small.pixels[15 * 60 + 30].to_srgba_unmultiplied();
+        let [r, _, _, _] = small.pixels()[15 * 60 + 30].to_srgba_unmultiplied();
         assert!((100..=160).contains(&r), "{r}");
         let same = scaled(stripes.into(), 640);
-        assert_eq!(same.size, [300, 150]);
+        assert_eq!(same.resolution(), [300, 150]);
     }
 
     /// Averaging a large cover down before the Lanczos filter changes the
@@ -2635,12 +2635,12 @@ mod tests {
             }
         });
         let averaged = scaled(artwork.clone().into(), 64);
-        assert_eq!(averaged.size, [64, 48]);
+        assert_eq!(averaged.resolution(), [64, 48]);
         let direct = image::DynamicImage::from(artwork)
             .resize_exact(64, 48, image::imageops::FilterType::Lanczos3)
             .to_rgba8();
         let difference: f64 = averaged
-            .pixels
+            .pixels()
             .iter()
             .zip(direct.pixels())
             .map(|(averaged, direct)| {
@@ -3081,7 +3081,7 @@ mod tests {
                 loop {
                     match scaler.load(&ctx, &uri, SizeHint::default()) {
                         Ok(ImagePoll::Ready { image }) => {
-                            assert_eq!(image.size, [32, 32]);
+                            assert_eq!(image.resolution(), [32, 32]);
                             break;
                         }
                         Ok(ImagePoll::Pending { .. }) => {}
@@ -3116,7 +3116,7 @@ mod tests {
             .build()
             .expect("a runtime for disk reload");
         let loader = ArtLoader::new(
-            reqwest::Client::new(),
+            crate::http::plain_client(),
             runtime.handle().clone(),
             dir.clone(),
         );
