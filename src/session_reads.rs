@@ -1550,7 +1550,7 @@ fn header(id: &str, list: &SessionPlaylist) -> Playlist {
 
 /// The Web API's snapshot id is the playlist revision in base64, so a
 /// header read here matches one read there, and the disk cache with both.
-fn snapshot(revision: &[u8]) -> String {
+pub(crate) fn snapshot(revision: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD_NO_PAD.encode(revision)
 }
 

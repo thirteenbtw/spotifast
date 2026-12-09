@@ -1121,6 +1121,12 @@ pub enum Event {
         device_id: String,
         volume: u16,
     },
+    /// Spotify said a playlist changed, here or elsewhere; `snapshot` is its
+    /// new revision when the push carried one.
+    PlaylistChanged {
+        id: String,
+        snapshot: Option<String>,
+    },
     Api(Box<ApiResponse>),
     /// The colours drawn from a cover, the accent first, for the
     /// visualizer: none when it has none to give, so nothing asks again, or
@@ -3728,6 +3734,10 @@ impl Worker {
                 }
                 EngineEvent::RemoteVolume { device_id, volume } => {
                     let _ = events.send(Event::RemoteVolume { device_id, volume });
+                    waker.wake();
+                }
+                EngineEvent::PlaylistChanged { id, snapshot } => {
+                    let _ = events.send(Event::PlaylistChanged { id, snapshot });
                     waker.wake();
                 }
             }
