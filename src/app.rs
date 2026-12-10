@@ -73,6 +73,9 @@ const PLAYLISTS_RETRY: Duration = Duration::from_secs(60);
 const BACKGROUND_QUIET: Duration = Duration::from_secs(1);
 /// How often coming back to the window reads the playlist tree again.
 const ROOTLIST_REFRESH: Duration = Duration::from_secs(5);
+/// How long the sidebar waits after Spotify says a playlist changed before
+/// it reads the list again, so a burst of changes costs one read.
+const PLAYLIST_CHANGE_SETTLE: Duration = Duration::from_secs(3);
 /// How far into a song Previous restarts it rather than stepping back,
 /// matching what librespot does during playback.
 const RESTART_BEFORE_PREVIOUS: u32 = 3_000;
@@ -3197,6 +3200,9 @@ impl App {
                 }
                 Event::RemoteVolume { device_id, volume } => {
                     self.handle_remote_volume(&device_id, volume);
+                }
+                Event::PlaylistChanged { id, snapshot } => {
+                    self.playlist_changed(&id, snapshot.as_deref());
                 }
                 Event::Api(response) => self.handle_api(*response),
                 Event::Accent { url, palette } => {
@@ -6551,6 +6557,38 @@ impl App {
             return None;
         }
         Some(wait)
+    }
+
+    /// Spotify pushed a change to playlist `id`, perhaps songs added on
+    /// another device. The open playlist is read again; one opened before
+    /// is forgotten, so opening it reads it afresh. The sidebar's list,
+    /// with its covers and song counts, is read again a moment later, once
+    /// for a burst of changes. A change already shown, such as one made
+    /// here, reads nothing.
+    fn playlist_changed(&mut self, id: &str, snapshot: Option<&str>) {
+        if let Some(page) = self.playlist_pages.get(id) {
+            let shown = page
+                .playlist
+                .get()
+                .and_then(|playlist| playlist.snapshot_id.as_deref());
+            if snapshot.is_some() && shown == snapshot {
+                return;
+            }
+            let busy = page.pending_writes > 0 || page.optimistic_snapshot.is_some();
+            let open = matches!(self.page(), Page::Playlist(current) if current == id);
+            if open || busy {
+                self.reload(Page::Playlist(id.to_owned()));
+            } else {
+                self.playlist_pages.remove(id);
+            }
+        }
+        if self.is_connected() && !self.offline {
+            let at = Instant::now() + PLAYLIST_CHANGE_SETTLE;
+            let retry = &mut self.library.playlists_retry_at;
+            if retry.is_none_or(|due| due < at) {
+                *retry = Some(at);
+            }
+        }
     }
 
     /// Reads the playlists from the top. A list already shown stays until
@@ -32818,6 +32856,59 @@ mod tests {
         app.reload(page);
         assert!(app.playlist_pages["best"].items.loading);
         assert!(app.playlist_pages["best"].items.error.is_none());
+        assert_eq!(app.backend.take_playlist_item_requests().len(), 1);
+    }
+
+    /// Spotify pushes a playlist's new revision when another client adds
+    /// songs to it. The open playlist reads its rows again, one opened
+    /// earlier is read afresh when opened next, and a change already shown
+    /// reads nothing.
+    #[test]
+    fn a_playlist_changed_elsewhere_is_read_again() {
+        let mut app = headless_app();
+        app.backend.set_offline(true);
+        app.open(Page::Playlist("open".into()));
+        let page_with = |snapshot: &str| PlaylistPage {
+            generation: 100,
+            playlist: Loadable::Loaded(Playlist {
+                snapshot_id: Some(snapshot.into()),
+                ..Playlist::default()
+            }),
+            items: PagedList {
+                items: vec![cached_playlist_row("spotify:track:first")],
+                total: Some(1),
+                loaded_once: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        app.playlist_pages.insert("open".into(), page_with("old"));
+        app.playlist_pages.insert("closed".into(), page_with("old"));
+        app.playlist_pages.insert("shown".into(), page_with("now"));
+        app.backend.take_playlist_item_requests();
+
+        let changed = |id: &str, snapshot: Option<&str>| Event::PlaylistChanged {
+            id: id.into(),
+            snapshot: snapshot.map(str::to_owned),
+        };
+        app.handle_backend_events(vec![changed("shown", Some("now"))]);
+        assert!(app.backend.take_playlist_item_requests().is_empty());
+        assert!(app.playlist_pages.contains_key("shown"));
+
+        app.handle_backend_events(vec![changed("closed", Some("new"))]);
+        assert!(app.backend.take_playlist_item_requests().is_empty());
+        assert!(!app.playlist_pages.contains_key("closed"));
+
+        app.handle_backend_events(vec![changed("open", Some("new"))]);
+        let generation = app.playlist_pages["open"].generation;
+        assert_ne!(generation, 100, "the open playlist is read as a new load");
+        assert_eq!(
+            app.backend.take_playlist_item_requests(),
+            [("open".into(), 0, generation)]
+        );
+
+        // A push without a revision still reads the open playlist.
+        app.handle_backend_events(vec![changed("open", None)]);
         assert_eq!(app.backend.take_playlist_item_requests().len(), 1);
     }
 

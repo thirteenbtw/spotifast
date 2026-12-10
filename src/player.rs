@@ -38,6 +38,7 @@ use librespot_playback::{
     player::{Player, PlayerEvent},
 };
 use librespot_protocol::connect::{Cluster, ClusterUpdate};
+use librespot_protocol::playlist4_external::PlaylistModificationInfo;
 use sha1::{Digest, Sha1};
 
 use crate::api::models::ArtistRef;
@@ -342,6 +343,12 @@ pub enum EngineEvent {
         device_id: String,
         volume: u16,
     },
+    /// Spotify pushed a change to a playlist, made here or on any other
+    /// client. `snapshot` is its new revision, when the push carried one.
+    PlaylistChanged {
+        id: String,
+        snapshot: Option<String>,
+    },
 }
 
 /// The parts of a Connect cluster push that the interface shows for
@@ -480,6 +487,37 @@ async fn watch_cluster(
         shown = view;
         position = Some(now);
     }
+}
+
+/// Tells the interface of each playlist Spotify says changed.
+async fn watch_playlists(mut updates: BoxedStreamResult<PlaylistModificationInfo>, notify: Notify) {
+    use futures_util::StreamExt as _;
+    while let Some(update) = updates.next().await {
+        let Ok(update) = update else {
+            continue;
+        };
+        if let Some(event) = playlist_changed(&update) {
+            notify(event);
+        }
+    }
+}
+
+/// The event a playlist push becomes: the list's id and, when Spotify sent
+/// it, its new snapshot, spelled as the Web API and the session spell one.
+fn playlist_changed(update: &PlaylistModificationInfo) -> Option<EngineEvent> {
+    let uri = std::str::from_utf8(update.uri.as_deref()?).ok()?;
+    let id = uri.strip_prefix("spotify:playlist:")?;
+    if id.is_empty() {
+        return None;
+    }
+    Some(EngineEvent::PlaylistChanged {
+        id: id.to_owned(),
+        snapshot: update
+            .new_revision
+            .as_deref()
+            .filter(|revision| !revision.is_empty())
+            .map(crate::session_reads::snapshot),
+    })
 }
 
 pub type Notify = Arc<dyn Fn(EngineEvent) + Send + Sync>;
@@ -636,6 +674,18 @@ impl Engine {
                 ));
             }
             Err(error) => log::warn!("cluster updates unavailable: {error}"),
+        }
+        // Spotify pushes a playlist's new revision when any client changes
+        // it. librespot only acts on the playing one; the interface reads
+        // the changed list again, so songs added elsewhere show up here.
+        match session
+            .dealer()
+            .listen_for("hm://playlist/v2/playlist/", Message::from_raw)
+        {
+            Ok(updates) => {
+                tokio::spawn(watch_playlists(updates, Arc::clone(&notify)));
+            }
+            Err(error) => log::warn!("playlist updates unavailable: {error}"),
         }
 
         {
@@ -3121,6 +3171,27 @@ mod tests {
         state.timestamp = at_ms;
         state.position_as_of_timestamp = position_ms;
         cluster
+    }
+
+    #[test]
+    fn a_playlist_push_names_the_playlist_and_its_snapshot() {
+        let mut update = PlaylistModificationInfo::new();
+        update.uri = Some(b"spotify:playlist:37i9dQZF1DXcBWIGoYBM5M".to_vec());
+        update.new_revision = Some(vec![0, 0, 0, 7, 0xe7, 0x6c]);
+        match playlist_changed(&update) {
+            Some(EngineEvent::PlaylistChanged { id, snapshot }) => {
+                assert_eq!(id, "37i9dQZF1DXcBWIGoYBM5M");
+                assert_eq!(snapshot.as_deref(), Some("AAAAB+ds"));
+            }
+            _ => panic!("a playlist push is a playlist change"),
+        }
+        update.new_revision = None;
+        assert!(matches!(
+            playlist_changed(&update),
+            Some(EngineEvent::PlaylistChanged { snapshot: None, .. })
+        ));
+        update.uri = Some(b"spotify:user:alice:rootlist".to_vec());
+        assert!(playlist_changed(&update).is_none());
     }
 
     /// What the interface is told for `next`, pushed after `before`: nothing,
