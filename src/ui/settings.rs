@@ -1325,12 +1325,12 @@ fn show_column(app: &mut App, ui: &mut egui::Ui) {
             if cfg!(windows) {
                 gettext(
                     locale,
-                    "Mica takes its tint from your wallpaper and needs Windows 11. Apple Music has floating panels and a red accent; a theme you chose keeps its own colours.",
+                    "Mica takes its tint from your wallpaper and needs Windows 11. Apple Music has floating panels and neutral greys; a theme you chose keeps its own colours.",
                 )
             } else {
                 gettext(
                     locale,
-                    "Apple Music has floating panels and a red accent; a theme you chose keeps its own colours.",
+                    "Apple Music has floating panels and neutral greys; a theme you chose keeps its own colours.",
                 )
             },
         ),

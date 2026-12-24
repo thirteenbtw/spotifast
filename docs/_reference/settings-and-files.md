@@ -411,7 +411,7 @@ main fields are:
 | `middle_click_autoscroll` | `false` | Linux only: middle-click a list to autoscroll it. Windows always autoscrolls and macOS never does |
 | `winamp_window` | `false` | The window is the mini player |
 | `winamp_show_taskbar` | `true` | Windows since 0.8.0, and Linux X11 sessions: show the mini player's taskbar button; the main window always keeps its button. Wayland and macOS ignore it |
-| `design` | `standard` | The look: `standard`, `mica` (Windows 11, tinted by the wallpaper) or `apple` (floating panels and a red accent, as in Apple Music) |
+| `design` | `standard` | The look: `standard`, `mica` (Windows 11, tinted by the wallpaper) or `apple` (floating panels and neutral greys, as in Apple Music) |
 | `see_through` | `false` | The desktop shows through the main window, blurred on Windows 11 |
 | `see_through_percent` | `25` | How much of the desktop shows, 10 to 60 |
 | `calm_visualizer` | `true` | Slow waves behind the player bar while music plays on this computer |

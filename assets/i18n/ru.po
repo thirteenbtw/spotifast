@@ -5024,12 +5024,12 @@ msgid "Standard"
 msgstr "Обычный"
 
 #: src/ui/settings.rs
-msgid "Mica takes its tint from your wallpaper and needs Windows 11. Apple Music has floating panels and a red accent; a theme you chose keeps its own colours."
-msgstr "Mica берёт оттенок с обоев, нужна Windows 11. Apple Music: парящие панели и красный акцент; у выбранной вами темы цвета остаются свои."
+msgid "Mica takes its tint from your wallpaper and needs Windows 11. Apple Music has floating panels and neutral greys; a theme you chose keeps its own colours."
+msgstr "Mica берёт оттенок с обоев, нужна Windows 11. Apple Music: парящие панели и нейтральные серые тона; у выбранной вами темы цвета остаются свои."
 
 #: src/ui/settings.rs
-msgid "Apple Music has floating panels and a red accent; a theme you chose keeps its own colours."
-msgstr "Apple Music: парящие панели и красный акцент; у выбранной вами темы цвета остаются свои."
+msgid "Apple Music has floating panels and neutral greys; a theme you chose keeps its own colours."
+msgstr "Apple Music: парящие панели и нейтральные серые тона; у выбранной вами темы цвета остаются свои."
 
 #: src/ui/settings.rs
 msgid "See-through window"
@@ -5066,3 +5066,28 @@ msgstr "Визуализатор projectM для музыки на этом ко
 #: src/ui/settings.rs
 msgid "A projectM visualiser for local playback. Open it here, from the top bar, or with Cmd+Shift+K. Press ? or F1 for its shortcuts."
 msgstr "Визуализатор projectM для музыки на этом компьютере. Откройте его здесь, с верхней панели или через Cmd+Shift+K. Список клавиш: ? или F1."
+
+#: src/ui/collection.rs
+msgctxt "column heading"
+msgid "TITLE"
+msgstr "НАЗВАНИЕ"
+
+#: src/ui/collection.rs
+msgctxt "column heading"
+msgid "ALBUM"
+msgstr "АЛЬБОМ"
+
+#: src/ui/collection.rs
+msgctxt "column heading"
+msgid "ADDED BY"
+msgstr "КТО ДОБАВИЛ"
+
+#: src/ui/collection.rs
+msgctxt "column heading"
+msgid "DATE ADDED"
+msgstr "ДОБАВЛЕНО"
+
+#: src/ui/collection.rs
+msgctxt "column heading"
+msgid "PLAYS"
+msgstr "ПРОСЛУШИВАНИЯ"

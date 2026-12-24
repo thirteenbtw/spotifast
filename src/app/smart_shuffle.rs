@@ -329,7 +329,21 @@ impl App {
             }
         }
         mix.start_at(start.as_deref(), MAX_PLAYED_URIS);
-        self.request_contains(mix.songs.clone());
+        log::info!(
+            "Smart Shuffle: {} songs, {} suggestions, the first at {:?}",
+            mix.own.len(),
+            mix.picks.len(),
+            mix.songs.iter().position(|uri| mix.picks.contains(uri))
+        );
+        // The queue asks for the hearts of the rows it shows. The songs of
+        // Liked Songs are known to be liked and need no request.
+        if wait.context.ends_with(":collection") {
+            for uri in &mix.own {
+                if !self.saved_writes.contains_key(uri) && self.liked_songs.intent(uri).is_none() {
+                    self.saved.insert(uri.clone(), true);
+                }
+            }
+        }
         let mut request = PlayRequest::tracks(mix.songs.clone()).starting_at_index(0);
         request.position_ms = position_ms;
         self.resume_load = None;

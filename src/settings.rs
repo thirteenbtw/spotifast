@@ -88,7 +88,7 @@ pub enum Design {
     Standard,
     /// The same panels over Windows 11's Mica, tinted by the wallpaper.
     Mica,
-    /// Floating rounded panels, neutral greys and a red accent, as in Apple
+    /// Floating rounded panels and neutral greys, as in Apple
     /// Music.
     Apple,
 }
