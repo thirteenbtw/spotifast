@@ -79,23 +79,9 @@ pub struct HomeSettings {
     pub recommendations: HomeShelfSettings,
 }
 
-/// How the big window looks.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Design {
-    /// Spotifast's own flat panels.
-    #[default]
-    Standard,
-    /// The same panels over Windows 11's Mica, tinted by the wallpaper.
-    Mica,
-    /// Floating rounded panels and neutral greys, as in Apple
-    /// Music.
-    Apple,
-}
-
 /// The least and most of the desktop a see-through window lets through, in
 /// percent. Past the most, text stops being readable over a busy desktop.
-pub const SEE_THROUGH_RANGE: std::ops::RangeInclusive<u8> = 10..=60;
+pub const TRANSPARENCY_RANGE: std::ops::RangeInclusive<u8> = 10..=80;
 
 /// What moves behind the player bar's controls.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -315,11 +301,10 @@ pub struct Settings {
     pub home: HomeSettings,
     /// Tint the interface with the colour of the playing album's art.
     pub accent_from_art: bool,
-    pub design: Design,
     /// The desktop shows through the big window.
     pub see_through: bool,
     /// How much of it shows, in percent.
-    pub see_through_percent: u8,
+    pub transparency: u8,
     /// Slow waves of the playing song behind the player bar.
     pub calm_visualizer: bool,
     /// A spectrum or waveform of the playing song behind the player bar.
@@ -525,9 +510,8 @@ impl Default for Settings {
             theme_pair: crate::theme::ThemePair::default(),
             home: HomeSettings::default(),
             accent_from_art: true,
-            design: Design::default(),
             see_through: false,
-            see_through_percent: 25,
+            transparency: *TRANSPARENCY_RANGE.end(),
             calm_visualizer: true,
             player_bar_vis: PlayerBarVis::Off,
             player_bar_vis_click: true,
@@ -1372,16 +1356,13 @@ mod tests {
     }
 
     #[test]
-    fn older_settings_keep_the_standard_look_and_choices_round_trip() {
-        let settings: Settings = serde_json::from_str("{}").unwrap();
-        use super::Design;
-        assert_eq!(settings.design, Design::Standard);
+    fn look_choices_round_trip_and_a_removed_design_still_loads() {
+        let settings: Settings = serde_json::from_str(r#"{"design": "apple"}"#).unwrap();
         assert!(!settings.see_through);
         assert!(settings.calm_visualizer);
         let chosen = Settings {
-            design: Design::Apple,
             see_through: true,
-            see_through_percent: 40,
+            transparency: 40,
             calm_visualizer: false,
             ..Settings::default()
         };

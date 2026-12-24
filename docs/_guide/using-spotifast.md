@@ -340,7 +340,7 @@ remains tracked in [#262](https://github.com/crmne/spotifast/issues/262).
 | `M` | Mute |
 | `B` | Like or unlike the playing song |
 | `S` / `R` | Shuffle / cycle repeat |
-| `Q` | Queue panel, or the queue column in full screen |
+| `Q` | Queue panel, or the queue in place of the lyrics in full screen |
 | `F` | Enter or leave full screen lyrics |
 | `V` | Full screen lyrics: MilkDrop or the cover's art behind the words |
 | `N` / `P` | Full screen lyrics: next or previous MilkDrop preset |
@@ -884,9 +884,11 @@ window has no room for the player bar's button. Press **F** or **Esc**, or
 choose the shrink button, to return to your previous window size. Full-screen lyrics
 scroll smoothly and highlight the playing line automatically. Scrolling by
 hand pauses following; choose **Follow** to resume. Since 0.11.0, a wide
-window shows the song's cover beside the lyrics, the two centred together,
-and a song without words, such as an instrumental, shows just its cover in
-the middle of the screen.
+window shows the song's cover beside the lyrics, and a song without words,
+such as an instrumental, shows just its cover in the middle of the screen.
+Move the pointer over the cover for the playback controls, the volume and the
+view's buttons. The pill in the bottom-right corner, or **Q**, puts the queue
+in the place of the lyrics.
 
 Press **V** in full screen lyrics, or click anywhere that isn't a line of
 lyrics or a control, to put MilkDrop behind the words instead of the cover's

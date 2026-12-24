@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use egui::{Align, Layout, Margin, Rect, UiBuilder};
+use egui::{Align, Layout, Margin};
 
 use crate::api::models::PlayableItem;
 use crate::app::App;
@@ -31,7 +31,7 @@ pub fn page(app: &mut App, ui: &mut egui::Ui) {
         });
     });
     ui.add_space(12.0);
-    contents(app, ui, false);
+    contents(app, ui, Look::Page);
 }
 
 pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
@@ -48,7 +48,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         .default_size(app.settings.queue_width)
         .size_range(fit.range.clone())
         .show_separator_line(false)
-        .frame(super::side_frame(app, false, Margin::symmetric(12, 12)));
+        .frame(super::side_frame(app, Margin::symmetric(12, 12)));
     let response = panel.show(ui, |ui| {
         let window_controls = super::window_controls_reservation(
             ui.ctx(),
@@ -124,139 +124,54 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                 }),
             egui::Vec2b::new(false, true),
             |ui| match app.queue_tab {
-                QueueTab::Queue => contents(app, ui, true),
+                QueueTab::Queue => contents(app, ui, Look::Panel),
                 QueueTab::Recents => recents_contents(app, ui),
             },
         );
     });
     let width = response.response.rect.width();
     // Adopt the drawn width only from the person's own drag. The panel
-    // also draws clamped copies of widths chosen elsewhere (the
-    // fullscreen column shares this setting below the panel minimum),
-    // and those must never overwrite the remembered width.
+    // also draws clamped copies of widths saved below its minimum, and
+    // those must never overwrite the remembered width.
     if (width - app.settings.queue_width).abs() > 1.0 && super::panel_dragged(ui, "queue-panel") {
         app.settings.queue_width = width;
         app.actions.push(Action::SettingsChanged);
     }
 }
 
-/// Fullscreen queue column width bounds, shared with the lyrics layout
-/// so both agree without duplicating numbers.
-pub(crate) const FULLSCREEN_COLUMN_MIN: f32 = 240.0;
-pub(crate) const FULLSCREEN_COLUMN_MAX: f32 = 380.0;
-
-/// The column width a drag gesture works from: the drawn width, not the
-/// saved one. The saved side-panel width can sit outside this column's
-/// range, and starting there would swallow the first movement back
-/// inside it.
-pub(crate) fn fullscreen_column_drag_width(saved: f32, delta_x: f32) -> f32 {
-    let drawn = saved.clamp(FULLSCREEN_COLUMN_MIN, FULLSCREEN_COLUMN_MAX);
-    (drawn - delta_x).clamp(FULLSCREEN_COLUMN_MIN, FULLSCREEN_COLUMN_MAX)
-}
-
-/// The queue as the right column of lyrics fullscreen: the same rows as
-/// the side panel, without the resizable panel chrome. The caller provides
-/// the rect; everything here draws inside it.
+/// The queue in the full screen view, in the lyrics' place beside the cover:
+/// a large heading over the songs to come, which fade out towards the
+/// column's ends. White over the moving backdrop whatever the theme.
 pub fn fullscreen_column(app: &mut App, ui: &mut egui::Ui) {
-    let palette = app.palette;
-    // Drag strip on the column's left edge: same persisted width the side
-    // panel uses, so both follow each resize. Explicit id, stable across
-    // frames for the whole drag gesture.
-    let strip = egui::Rect::from_min_size(
-        egui::pos2(ui.max_rect().left() - 4.0, ui.max_rect().top()),
-        egui::vec2(8.0, ui.max_rect().height()),
-    );
-    let grip = ui.interact(
-        strip,
-        egui::Id::unique("queue-column-resize"),
-        egui::Sense::drag(),
-    );
-    if grip.hovered() || grip.dragged() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeColumn);
-    }
-    // Gutter between the divider and the content, mirroring the side
-    // panel's frame margin, so headings never touch the edge.
-    let mut inner = ui.new_child(UiBuilder::new().max_rect(Rect::from_min_max(
-        egui::pos2(ui.max_rect().left() + 12.0, ui.max_rect().top()),
-        ui.max_rect().max,
-    )));
-    let ui = &mut inner;
-    // The handle stays invisible until hovered, then fades a slim edge in:
-    // the theme text color, so it reads white on dark and black on bright.
-    let show = ui.ctx().animate_value_with_time(
-        egui::Id::unique("queue-column-edge"),
-        if grip.hovered() || grip.dragged() {
-            1.0
-        } else {
-            0.0
-        },
-        0.15,
-    );
-    if show > 0.0 {
-        ui.painter().vline(
-            strip.center().x,
-            strip.y_range(),
-            egui::Stroke::new(1.0, palette.text.linear_multiply(show)),
-        );
-    }
-    if grip.dragged() {
-        let width = fullscreen_column_drag_width(app.settings.queue_width, grip.drag_delta().x);
-        if (width - app.settings.queue_width).abs() > 0.5 {
-            app.settings.queue_width = width;
-            app.actions.push(Action::SettingsChanged);
-        }
-    }
-    let tab = app.queue_tab;
-    let offer_save = tab == QueueTab::Queue && !app.queue_playlist_uris().is_empty();
-    let mut picked = None;
-    let mut close = false;
+    let dark = theme::Palette {
+        secondary: egui::Color32::from_white_alpha(190),
+        accent: egui::Color32::WHITE,
+        surface_hover: egui::Color32::from_white_alpha(40),
+        ..theme::Palette::dark()
+    };
+    let palette = std::mem::replace(&mut app.palette, dark);
+    let offer_save = !app.queue_playlist_uris().is_empty();
     let mut save = false;
     egui::Sides::new().shrink_left().show(
         ui,
         |ui| {
-            ui.add_space(4.0);
-            picked = widgets::chips(
+            ui.add_space(8.0);
+            theme::text(
                 ui,
-                &palette,
-                &[
-                    (QueueTab::Queue, &gettext(app.locale, "Queue")),
-                    (QueueTab::Recents, &gettext(app.locale, "Recent")),
-                ],
-                tab,
+                gettext(app.locale, "Queue"),
+                theme::bold(30.0),
+                egui::Color32::WHITE,
             );
         },
-        |ui| {
-            close = theme::icon_button(
-                ui,
-                Icon::X,
-                18.0,
-                palette.secondary,
-                palette.text,
-                &gettext(app.locale, "Close"),
-            )
-            .clicked();
-            save = save_button(ui, &palette, offer_save, app.locale);
-        },
+        |ui| save = save_button(ui, &dark, offer_save, app.locale),
     );
-    if let Some(tab) = picked {
-        app.actions.push(Action::SetQueueTab(tab));
-    }
-    if close {
-        app.actions.push(Action::ToggleQueuePanel);
-    }
     if save {
         app.actions.push(Action::SaveQueueAsPlaylist);
     }
-    ui.add_space(8.0);
-    // Lazy load recents when tab becomes visible.
-    if app.queue_tab == QueueTab::Recents
-        && !app.recents.loading
-        && !app.recents.complete
-        && app.recents.items.is_empty()
-        && app.recents.error.is_none()
-    {
-        app.actions.push(Action::LoadMoreRecents);
-    }
+    ui.add_space(14.0);
+    // The backdrop moves, so nothing can be painted over the ends to hide
+    // the rows: each row fades by itself instead.
+    ui.spacing_mut().scroll.fade.strength = 0.0;
     crate::autoscroll::show(
         ui,
         "queue-fullscreen-scroll",
@@ -267,14 +182,49 @@ pub fn fullscreen_column(app: &mut App, ui: &mut egui::Ui) {
                 left: 0,
                 right: 12,
                 top: 0,
-                bottom: 0,
+                bottom: 72,
             }),
         egui::Vec2b::new(false, true),
-        |ui| match app.queue_tab {
-            QueueTab::Queue => contents(app, ui, true),
-            QueueTab::Recents => recents_contents(app, ui),
-        },
+        |ui| contents(app, ui, Look::FullScreen),
     );
+    app.palette = palette;
+}
+
+/// Where the queue is drawn, and so how its rows look.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Look {
+    Page,
+    Panel,
+    /// Only the songs to come: the cover beside them is the playing one.
+    FullScreen,
+}
+
+impl Look {
+    fn row_height(self) -> f32 {
+        match self {
+            Self::Panel | Self::FullScreen => theme::COMPACT_ROW_HEIGHT,
+            Self::Page => theme::ROW_HEIGHT,
+        }
+    }
+}
+
+/// The heading over some of the queue's songs, level in full screen with
+/// their covers.
+fn section_heading(ui: &mut egui::Ui, look: Look, palette: &theme::Palette, text: &str) {
+    ui.horizontal(|ui| {
+        if look == Look::FullScreen {
+            ui.add_space(8.0);
+        }
+        theme::text(ui, text, theme::semibold(14.0), palette.text);
+    });
+}
+
+/// How much of a full screen row shows at `y` in `clip`: all of it but near
+/// the ends, where it fades out.
+fn end_fade(clip: egui::Rect, y: f32) -> f32 {
+    let below = ((clip.bottom() - y) / 110.0).clamp(0.0, 1.0);
+    let above = ((y - clip.top()) / 24.0).clamp(0.0, 1.0);
+    below.min(above)
 }
 
 /// Saves the current and upcoming queue as a playlist.
@@ -332,8 +282,10 @@ fn queue_drop(ui: &egui::Ui, rect: egui::Rect) -> Option<Arc<DragTrack>> {
 /// section's heading.
 const SECTION_GAP: f32 = 14.0;
 
-fn contents(app: &mut App, ui: &mut egui::Ui, compact: bool) {
+fn contents(app: &mut App, ui: &mut egui::Ui, look: Look) {
     let palette = app.palette;
+    let compact = look != Look::Page;
+    let upcoming_only = look == Look::FullScreen;
     // Neither the Web API nor librespot can reorder or insert into a live
     // remote queue, so without local playback active every drop just
     // appends, same as the "Add to queue" menu item.
@@ -376,7 +328,10 @@ fn contents(app: &mut App, ui: &mut egui::Ui, compact: bool) {
     };
     // Where the songs come from, above the song itself. A radio has no
     // page, so its name is plain text.
-    if let Some(from) = app.playing_from().filter(|_| current.is_some()) {
+    if let Some(from) = app
+        .playing_from()
+        .filter(|_| current.is_some() && !upcoming_only)
+    {
         ui.horizontal(|ui| {
             theme::text(
                 ui,
@@ -397,7 +352,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, compact: bool) {
         });
         ui.add_space(10.0);
     }
-    if let Some(current) = current.as_ref() {
+    if let Some(current) = current.as_ref().filter(|_| !upcoming_only) {
         theme::text(
             ui,
             gettext(app.locale, "Now playing"),
@@ -449,11 +404,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, compact: bool) {
         );
         return;
     }
-    let row_height = if compact {
-        theme::COMPACT_ROW_HEIGHT
-    } else {
-        theme::ROW_HEIGHT
-    };
+    let row_height = look.row_height();
     let queue_len = app.queue.get().map(|queue| queue.queue.len()).unwrap_or(0);
     // The user's own songs get their own section on top; the playing
     // context's rows follow under the usual heading. One numbering runs
@@ -463,15 +414,15 @@ fn contents(app: &mut App, ui: &mut egui::Ui, compact: bool) {
         // The trash sits with the songs it removes: only this section is
         // the user's to clear, the context below plays itself.
         ui.horizontal(|ui| {
-            theme::text(
+            section_heading(
                 ui,
-                gettext(
+                look,
+                &palette,
+                &gettext(
                     app.locale,
                     // Translators: Songs added manually, before the current playlist or album continues.
                     "Playing next",
                 ),
-                theme::semibold(14.0),
-                palette.text,
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 clear_button(app, ui);
@@ -521,7 +472,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, compact: bool) {
                 },
                 crate::motion::seconds(ui.ctx(), 0.12),
             );
-            queue_row(app, ui, index, compact, shift);
+            queue_row(app, ui, index, look, shift);
             ui.allocate_space(egui::vec2(width, gap));
         });
         if let Some(slot) = move_slot {
@@ -571,21 +522,21 @@ fn contents(app: &mut App, ui: &mut egui::Ui, compact: bool) {
     // row on it belongs to Next up, which plays from the context and is never
     // rewritten. The player bar's Queue button still takes the drop.
     if queue_len > queued_len {
-        theme::text(
+        section_heading(
             ui,
-            gettext(
+            look,
+            &palette,
+            &gettext(
                 app.locale,
                 // Translators: Upcoming songs from the current playlist or album, after manually queued songs.
                 "Next up",
             ),
-            theme::semibold(14.0),
-            palette.text,
         );
         ui.add_space(4.0);
         let unqueued = queue_len - queued_len;
         warm_queue_covers(ui, app, queued_len, unqueued, row_height, compact);
         widgets::virtual_rows(ui, queue_len - queued_len, row_height, |ui, index| {
-            queue_row(app, ui, queued_len + index, compact, 0.0);
+            queue_row(app, ui, queued_len + index, look, 0.0);
         });
     }
 }
@@ -742,7 +693,7 @@ fn warm_queue_covers(
 /// One row of the queue, numbered and indexed by its place in the whole
 /// queue, whichever section it sits in. `shift` parts rows around the slot
 /// a dragged row would land in, in the "Playing next" section only.
-fn queue_row(app: &mut App, ui: &mut egui::Ui, index: usize, compact: bool, shift: f32) {
+fn queue_row(app: &mut App, ui: &mut egui::Ui, index: usize, look: Look, shift: f32) {
     let Some(item) = app
         .queue
         .get()
@@ -751,6 +702,12 @@ fn queue_row(app: &mut App, ui: &mut egui::Ui, index: usize, compact: bool, shif
     else {
         return;
     };
+    let compact = look != Look::Page;
+    let opacity = ui.opacity();
+    if look == Look::FullScreen {
+        let middle = ui.cursor().top() + look.row_height() / 2.0;
+        ui.multiply_opacity(end_fade(ui.clip_rect(), middle));
+    }
     widgets::track_row(
         ui,
         app,
@@ -774,4 +731,5 @@ fn queue_row(app: &mut App, ui: &mut egui::Ui, index: usize, compact: bool, shif
             position: None,
         },
     );
+    ui.set_opacity(opacity);
 }

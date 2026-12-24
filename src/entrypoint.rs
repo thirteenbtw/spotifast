@@ -753,6 +753,7 @@ pub(crate) fn run() -> eframe::Result<()> {
                 #[cfg(feature = "demo")]
                 drag: demo_drag,
                 stalls: fastframe_shell::StallWatch::default(),
+                clock_ahead: 0.0,
                 screen_asked: None,
                 #[cfg(windows)]
                 backdrop: None,
@@ -1343,6 +1344,9 @@ struct Shell {
     drag: Option<DemoDrag>,
     /// Logs a warning when an update freezes the window.
     stalls: fastframe_shell::StallWatch,
+    /// How far this window's clock is set ahead, so egui's time carries on
+    /// from the window it replaced.
+    clock_ahead: f64,
     /// Where the window was when it last asked its monitor's refresh rate,
     /// and when.
     screen_asked: Option<(Option<egui::Rect>, std::time::Instant)>,
@@ -1353,11 +1357,11 @@ struct Shell {
 }
 
 impl Shell {
-    /// Has Windows paint what the chosen design wants behind the window.
+    /// Has Windows paint what the settings want behind the window.
     #[cfg(windows)]
     fn sync_backdrop(&mut self, frame: &eframe::Frame) {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        let app = &*self.app;
+        let app = &mut *self.app;
         if app.settings.winamp_window {
             return;
         }
@@ -1373,7 +1377,7 @@ impl Shell {
         if let Ok(handle) = frame.window_handle()
             && let RawWindowHandle::Win32(window) = handle.as_raw()
         {
-            spotifast::backdrop::apply(window.hwnd.get(), wanted.0, wanted.1);
+            app.mica_refused = !spotifast::backdrop::apply(window.hwnd.get(), wanted.0, wanted.1);
         }
     }
 
@@ -1560,8 +1564,18 @@ impl eframe::App for Shell {
         false
     }
 
-    #[cfg(feature = "demo")]
-    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        // A replaced window counts its seconds from nothing again, while
+        // egui's memory goes on. A clock running backwards leaves every
+        // animation where it was, so carry on from the last window's time.
+        if let Some(time) = raw_input.time.as_mut() {
+            let last = ctx.input(|input| input.time);
+            if *time + self.clock_ahead < last {
+                self.clock_ahead = last - *time;
+            }
+            *time += self.clock_ahead;
+        }
+        #[cfg(feature = "demo")]
         if let Some(drag) = self.drag.as_mut() {
             // The script owns the pointer: drop whatever the real one did.
             raw_input.events.retain(|event| {

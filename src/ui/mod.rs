@@ -78,11 +78,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         toasts(app, ctx, theme::PLAYER_BAR_HEIGHT + 16.0);
         return;
     }
-    if app.floating_panels() {
-        // One ground under everything, which the panels float over.
-        ui.painter()
-            .rect_filled(ui.max_rect(), 0.0, app.ground(app.palette.window));
-    }
     if titlebar_spans_window(cfg!(target_os = "macos"), fastframe_titlebar::enabled()) {
         fastframe_titlebar::drag(
             ui,
@@ -284,27 +279,11 @@ where
     }
 }
 
-/// The space round a floating panel and the roundness of its corners.
-pub(crate) const FLOAT_GAP: i8 = 8;
-pub(crate) const FLOAT_RADIUS: u8 = 20;
-
-/// The frame of a panel at the window's left or right edge: flush with it, or
-/// floating inside it.
-pub(crate) fn side_frame(app: &App, left: bool, inner: Margin) -> Frame {
-    let frame = Frame::new()
+/// The frame of a panel at the window's left or right edge.
+pub(crate) fn side_frame(app: &App, inner: Margin) -> Frame {
+    Frame::new()
         .fill(app.ground(app.palette.panel))
-        .inner_margin(inner);
-    if !app.floating_panels() {
-        return frame;
-    }
-    frame
-        .corner_radius(CornerRadius::same(FLOAT_RADIUS))
-        .outer_margin(Margin {
-            left: if left { FLOAT_GAP } else { 0 },
-            right: if left { 0 } else { FLOAT_GAP },
-            top: FLOAT_GAP,
-            bottom: 0,
-        })
+        .inner_margin(inner)
 }
 
 fn page_tint(app: &mut App) -> Option<Color32> {
@@ -360,11 +339,7 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let tint = page_tint(app);
     egui::CentralPanel::default()
-        .frame(if app.floating_panels() {
-            Frame::new()
-        } else {
-            Frame::new().fill(app.ground(palette.window))
-        })
+        .frame(Frame::new().fill(app.ground(palette.window)))
         .show(ui, |ui| {
             let rect = ui.max_rect();
             let page = app.page().clone();

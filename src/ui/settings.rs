@@ -1194,7 +1194,6 @@ fn show_column(app: &mut App, ui: &mut egui::Ui) {
     let custom_titlebar = gettext(locale, "Custom title bar");
     let show_custom_titlebar = cfg!(target_os = "linux") || app.windows_controls_visible();
     let player_bar_vis = gettext(locale, "Player bar visualizer");
-    let design = gettext(locale, "Design");
     let see_through = gettext(locale, "See-through window");
     let calm = gettext(locale, "Calm visualizer");
     let player_bar_vis_click = gettext(locale, "Click player bar to change visualizer");
@@ -1319,20 +1318,6 @@ fn show_column(app: &mut App, ui: &mut egui::Ui) {
                 locale,
                 "Hide the sidebar off the left edge; it slides over the page while the pointer rests there.",
             ),
-        ),
-        RowText::new(
-            design.clone(),
-            if cfg!(windows) {
-                gettext(
-                    locale,
-                    "Mica takes its tint from your wallpaper and needs Windows 11. Apple Music has floating panels and neutral greys; a theme you chose keeps its own colours.",
-                )
-            } else {
-                gettext(
-                    locale,
-                    "Apple Music has floating panels and neutral greys; a theme you chose keeps its own colours.",
-                )
-            },
         ),
         RowText::new(
             see_through.clone(),
@@ -1693,33 +1678,6 @@ fn show_column(app: &mut App, ui: &mut egui::Ui) {
                 &appearance,
                 &appearance_rows[14],
                 |ui| {
-                    use crate::settings::Design;
-                    let mut choices = vec![(Design::Standard, gettext(locale, "Standard"))];
-                    if crate::backdrop::MICA {
-                        choices.push((Design::Mica, "Mica".into()));
-                    }
-                    choices.push((Design::Apple, "Apple Music".into()));
-                    // Laid right to left, so the last choice goes first.
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        for (choice, label) in choices.iter().rev() {
-                            let chosen = app.settings.design == *choice;
-                            if theme::soft_button(ui, &palette, None, label, chosen).clicked()
-                                && !chosen
-                            {
-                                app.actions.push(Action::SetDesign(*choice));
-                            }
-                        }
-                    });
-                },
-            );
-            filtered_row(
-                ui,
-                &palette,
-                &needle,
-                &appearance,
-                &appearance_rows[15],
-                |ui| {
                     let mut on = app.settings.see_through;
                     if widgets::switch(ui, &palette, &see_through, &mut on).changed() {
                         app.actions.push(Action::SetSeeThrough(on));
@@ -1731,13 +1689,13 @@ fn show_column(app: &mut App, ui: &mut egui::Ui) {
                 &palette,
                 &needle,
                 &appearance,
-                &appearance_rows[16],
+                &appearance_rows[15],
                 |ui| {
                     if setting_slider(
                         ui,
                         &palette,
-                        &mut app.settings.see_through_percent,
-                        crate::settings::SEE_THROUGH_RANGE,
+                        &mut app.settings.transparency,
+                        crate::settings::TRANSPARENCY_RANGE,
                         |slider| slider.step_by(5.0),
                         |value| value.suffix("%"),
                     )
@@ -1752,7 +1710,7 @@ fn show_column(app: &mut App, ui: &mut egui::Ui) {
                 &palette,
                 &needle,
                 &appearance,
-                &appearance_rows[17],
+                &appearance_rows[16],
                 |ui| {
                     if widgets::switch(ui, &palette, &calm, &mut app.settings.calm_visualizer)
                         .changed()

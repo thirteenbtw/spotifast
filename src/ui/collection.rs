@@ -97,10 +97,12 @@ pub(super) fn hero_images<'a>(
 }
 
 pub(super) fn hero(app: &mut App, ui: &mut egui::Ui, hero: Hero<'_>) {
-    if app.floating_panels() {
-        centred_hero(app, ui, &hero);
-        return;
-    }
+    let palette = app.palette;
+    let art = app.backend.art().clone();
+    let softened = hero
+        .images
+        .thumbnail
+        .and_then(|uri| app.softened_covers.texture(ui.ctx(), &art, uri));
     ui.add_space(12.0);
     let cover_size = if ui.available_width() > 720.0 {
         HERO_ART
@@ -109,189 +111,122 @@ pub(super) fn hero(app: &mut App, ui: &mut egui::Ui, hero: Hero<'_>) {
     };
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 24.0;
-        hero_cover(app, ui, &hero, cover_size);
+        // Clicking the cover shows it enlarged (#586).
+        let enlarged = hero.images.enlarged.filter(|_| !hero.liked);
+        let (rect, response) = ui.allocate_exact_size(
+            Vec2::splat(cover_size),
+            if enlarged.is_some() {
+                Sense::click()
+            } else {
+                Sense::hover()
+            },
+        );
+        if let Some(url) = enlarged {
+            let label = gettext(app.locale, "Enlarge cover");
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, true, label.as_ref())
+            });
+            theme::focus_ring(ui, &response);
+            if response
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
+                app.actions.push(Action::ShowDialog(Dialog::CoverArt {
+                    url: url.to_string(),
+                    shown: hero.images.image.map(str::to_string),
+                    title: hero.title.to_string(),
+                }));
+            }
+        }
+        let radius = if hero.round { cover_size / 2.0 } else { 6.0 };
+        widgets::paint_shadow(ui, &palette, rect, radius);
+        if hero.liked {
+            super::sidebar::liked_cover(ui, rect, radius);
+        } else {
+            widgets::paint_cover_with_thumbnail(
+                ui,
+                &palette,
+                widgets::CoverSources {
+                    requested: hero.images.image,
+                    previous: hero.images.previous,
+                    softened: softened.as_ref(),
+                    thumbnail: hero.images.thumbnail,
+                    align_thumbnail: hero.images.align_thumbnail,
+                },
+                rect,
+                radius,
+                if hero.round { Icon::User } else { Icon::Music },
+                Some(app.backend.art()),
+            );
+        }
         ui.vertical(|ui| {
             let width = ui.available_width();
             ui.set_width(width);
             ui.spacing_mut().item_spacing.y = 6.0;
             ui.add_space(cover_size * 0.08);
-            let palette = app.palette;
             theme::text(ui, hero.kind.as_ref(), theme::medium(12.5), palette.text);
-            let size =
-                hero_title_size(ui, hero.title, if cover_size > 200.0 { 56.0 } else { 40.0 });
+            let mut size = if cover_size > 200.0 { 56.0 } else { 40.0 };
+            loop {
+                let galley = ui.painter().layout_no_wrap(
+                    hero.title.to_string(),
+                    theme::bold(size),
+                    palette.text,
+                );
+                if galley.size().x <= width || size <= 22.0 {
+                    break;
+                }
+                size -= 6.0;
+            }
             theme::text(ui, hero.title, theme::bold(size), palette.text);
             if let Some(description) = &hero.description
                 && !description.is_empty()
             {
                 hero_description(app, ui, &palette, description);
             }
-            ui.horizontal_wrapped(|ui| hero_byline(app, ui, &hero));
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                if let Some(avatar) = &hero.avatar {
+                    let size = 18.0;
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+                    let url = match avatar {
+                        Avatar::Placeholder => None,
+                        Avatar::Url(url) => Some(url.as_str()),
+                    };
+                    widgets::paint_cover(
+                        ui,
+                        &palette,
+                        url,
+                        rect,
+                        size / 2.0,
+                        Icon::User,
+                        Some(&art),
+                    );
+                }
+                for (index, (text, page)) in hero.byline.iter().enumerate() {
+                    if index > 0 {
+                        theme::text(ui, "•", theme::regular(13.5), palette.secondary);
+                    }
+                    let response = match page {
+                        Some(page) => {
+                            let response =
+                                theme::link(ui, text, theme::semibold(13.5), palette.text);
+                            if response.clicked() {
+                                app.actions.push(Action::Open(page.clone()));
+                            }
+                            response
+                        }
+                        None => theme::text(ui, text, theme::regular(13.5), palette.secondary),
+                    };
+                    if let Some((at, tooltip)) = &hero.byline_tooltip
+                        && *at == index
+                    {
+                        response.on_hover_text(tooltip);
+                    }
+                }
+            });
         });
     });
     ui.add_space(20.0);
-}
-
-/// Apple Music's page head: the cover in the middle with the name and the
-/// byline under it.
-fn centred_hero(app: &mut App, ui: &mut egui::Ui, hero: &Hero<'_>) {
-    let palette = app.palette;
-    let cover_size = if ui.available_width() > 720.0 {
-        HERO_ART
-    } else {
-        180.0
-    };
-    ui.add_space(4.0);
-    ui.vertical(|ui| {
-        ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = 6.0;
-        centred(ui, "hero-cover", |ui| {
-            hero_cover(app, ui, hero, cover_size);
-        });
-        ui.add_space(10.0);
-        let size = hero_title_size(ui, hero.title, 32.0);
-        centred(ui, "hero-title", |ui| {
-            theme::text(ui, hero.title, theme::bold(size), palette.text);
-        });
-        if let Some(description) = &hero.description
-            && !description.is_empty()
-        {
-            centred(ui, "hero-description", |ui| {
-                hero_description(app, ui, &palette, description);
-            });
-        }
-        centred(ui, "hero-byline", |ui| hero_byline(app, ui, hero));
-    });
-    ui.add_space(16.0);
-}
-
-/// A row in the middle of the room it has. The row's width is known once it
-/// has been laid out, so a row whose width changed is laid out again before
-/// the frame is shown.
-fn centred(ui: &mut egui::Ui, name: &str, add_contents: impl FnOnce(&mut egui::Ui)) {
-    let id = ui.scope_id().with(("centred", name));
-    let before = ui.data(|data| data.get_temp::<f32>(id));
-    let room = ui.available_width();
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        ui.add_space(((room - before.unwrap_or(room)) / 2.0).max(0.0).floor());
-        let width = ui.horizontal(add_contents).response.rect.width();
-        if before.is_none_or(|before| (before - width).abs() > 0.5) {
-            ui.data_mut(|data| data.insert_temp(id, width));
-            ui.ctx().request_discard("a centred row changed its width");
-        }
-    });
-}
-
-/// The largest size, from `size` down, that fits the title on one line.
-fn hero_title_size(ui: &egui::Ui, title: &str, mut size: f32) -> f32 {
-    let width = ui.available_width();
-    while size > 22.0 {
-        let galley =
-            ui.painter()
-                .layout_no_wrap(title.to_string(), theme::bold(size), egui::Color32::WHITE);
-        if galley.size().x <= width {
-            break;
-        }
-        size -= 6.0;
-    }
-    size
-}
-
-/// The hero's picture, which a click shows enlarged.
-fn hero_cover(app: &mut App, ui: &mut egui::Ui, hero: &Hero<'_>, cover_size: f32) {
-    let palette = app.palette;
-    let art = app.backend.art().clone();
-    let softened = hero
-        .images
-        .thumbnail
-        .and_then(|uri| app.softened_covers.texture(ui.ctx(), &art, uri));
-    // Clicking the cover shows it enlarged (#586).
-    let enlarged = hero.images.enlarged.filter(|_| !hero.liked);
-    let (rect, response) = ui.allocate_exact_size(
-        Vec2::splat(cover_size),
-        if enlarged.is_some() {
-            Sense::click()
-        } else {
-            Sense::hover()
-        },
-    );
-    if let Some(url) = enlarged {
-        let label = gettext(app.locale, "Enlarge cover");
-        response
-            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.as_ref()));
-        theme::focus_ring(ui, &response);
-        if response
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .clicked()
-        {
-            app.actions.push(Action::ShowDialog(Dialog::CoverArt {
-                url: url.to_string(),
-                shown: hero.images.image.map(str::to_string),
-                title: hero.title.to_string(),
-            }));
-        }
-    }
-    let radius = if hero.round {
-        cover_size / 2.0
-    } else {
-        app.cover_radius(6.0)
-    };
-    widgets::paint_shadow(ui, &palette, rect, radius);
-    if hero.liked {
-        super::sidebar::liked_cover(ui, rect, radius);
-    } else {
-        widgets::paint_cover_with_thumbnail(
-            ui,
-            &palette,
-            widgets::CoverSources {
-                requested: hero.images.image,
-                previous: hero.images.previous,
-                softened: softened.as_ref(),
-                thumbnail: hero.images.thumbnail,
-                align_thumbnail: hero.images.align_thumbnail,
-            },
-            rect,
-            radius,
-            if hero.round { Icon::User } else { Icon::Music },
-            Some(app.backend.art()),
-        );
-    }
-}
-
-/// Who made the page's item and what is in it, on one wrapped line.
-fn hero_byline(app: &mut App, ui: &mut egui::Ui, hero: &Hero<'_>) {
-    let palette = app.palette;
-    let art = app.backend.art().clone();
-    ui.spacing_mut().item_spacing.x = 4.0;
-    if let Some(avatar) = &hero.avatar {
-        let size = 18.0;
-        let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-        let url = match avatar {
-            Avatar::Placeholder => None,
-            Avatar::Url(url) => Some(url.as_str()),
-        };
-        widgets::paint_cover(ui, &palette, url, rect, size / 2.0, Icon::User, Some(&art));
-    }
-    for (index, (text, page)) in hero.byline.iter().enumerate() {
-        if index > 0 {
-            theme::text(ui, "•", theme::regular(13.5), palette.secondary);
-        }
-        let response = match page {
-            Some(page) => {
-                let response = theme::link(ui, text, theme::semibold(13.5), palette.text);
-                if response.clicked() {
-                    app.actions.push(Action::Open(page.clone()));
-                }
-                response
-            }
-            None => theme::text(ui, text, theme::regular(13.5), palette.secondary),
-        };
-        if let Some((at, tooltip)) = &hero.byline_tooltip
-            && *at == index
-        {
-            response.on_hover_text(tooltip);
-        }
-    }
 }
 
 /// A description on one line, its links clickable as in Spotify: a Spotify
@@ -387,105 +322,18 @@ pub struct Actions<'a> {
     pub plays_shown_rows: bool,
 }
 
-/// The buttons under a hero: in a row from the left, or in the middle of the
-/// page under Apple Music's centred hero.
-pub(super) fn hero_buttons(
-    app: &mut App,
-    ui: &mut egui::Ui,
-    add_contents: impl FnOnce(&mut App, &mut egui::Ui),
-) {
-    if app.floating_panels() {
-        centred(ui, "hero-buttons", |ui| {
-            ui.spacing_mut().item_spacing.x = 12.0;
-            add_contents(app, ui);
-        });
-    } else {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 18.0;
-            add_contents(app, ui);
-        });
-    }
-}
-
-/// The Play button of a page whose hero this is, with a spinner in its place
-/// while `pending`; true when it was clicked. `tooltip` says what it plays.
-pub(super) fn hero_play(app: &App, ui: &mut egui::Ui, pending: bool, tooltip: &str) -> bool {
-    let palette = app.palette;
-    let pills = app.floating_panels();
-    if pending {
-        theme::circle_spinner(
-            ui,
-            if pills { 42.0 } else { 56.0 },
-            palette.accent,
-            palette.on_accent,
-            &gettext(app.locale, "Starting…"),
-        );
-        return false;
-    }
-    if pills {
-        theme::wide_pill(
-            ui,
-            &palette,
-            Icon::PlayFilled,
-            &gettext(app.locale, "Play"),
-            PILL_WIDTH,
-            true,
-            None,
-        )
-        .on_hover_text(tooltip)
-        .clicked()
-    } else {
-        theme::circle_button(
-            ui,
-            Icon::PlayFilled,
-            56.0,
-            palette.accent,
-            palette.accent_hover,
-            palette.on_accent,
-            tooltip,
-        )
-        .clicked()
-    }
-}
-
-/// How wide a pill under a hero is where there is room.
-const PILL_WIDTH: f32 = 184.0;
-/// Below this the filter goes under the pills rather than beside them.
-const PILL_FILTER_BESIDE: f32 = 680.0;
-/// The filter field's width beside the pills.
-const PILL_FILTER_WIDTH: f32 = 170.0;
-
 /// The big play button and its neighbours; returns the filter text if a
 /// filter field was shown.
 pub fn actions_row(
     app: &mut App,
     ui: &mut egui::Ui,
     actions: Actions<'_>,
-    mut filter: Option<&mut String>,
+    filter: Option<&mut String>,
 ) {
     let palette = app.palette;
     let locale = app.locale;
-    // Apple Music's look has a pill for Play and one for Shuffle in the
-    // middle of the page, and the filter in what is left at the right.
-    let pills = app.floating_panels();
-    let group = ui.scope_id().with("actions-group");
-    let room = ui.available_width();
-    let pill = ((room - 60.0) / 4.0).clamp(96.0, PILL_WIDTH);
-    let beside = !pills || room >= PILL_FILTER_BESIDE;
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = if pills { 12.0 } else { 18.0 };
-        if pills {
-            let width = ui.data(|data| data.get_temp::<f32>(group)).unwrap_or(room);
-            let filter_room = if filter.is_some() && beside {
-                PILL_FILTER_WIDTH + 24.0
-            } else {
-                0.0
-            };
-            let lead = ((room - width) / 2.0).min(room - width - filter_room);
-            // Even an empty lead keeps the row's place in the layout.
-            ui.add_space(lead.max(0.0).floor());
-        }
-        let group_left = ui.cursor().left();
+        ui.spacing_mut().item_spacing.x = 18.0;
         if let Some(uri) = &actions.play_uri {
             let context_here = app.playing_context_uri().as_deref() == Some(uri.as_str());
             let now_playing_here = context_here && app.believed_playing();
@@ -504,41 +352,28 @@ pub fn actions_row(
                 Icon::PlayFilled
             };
             if app.play_pending(uri) {
-                // As wide as the pill it stands for, so nothing moves.
-                let side = if pills { 42.0 } else { 56.0 };
-                if pills {
-                    ui.add_space((pill - side) / 2.0);
-                }
                 theme::circle_spinner(
                     ui,
-                    side,
+                    56.0,
                     palette.accent,
                     palette.on_accent,
                     &gettext(locale, "Starting…"),
                 );
-                if pills {
-                    ui.add_space((pill - side) / 2.0);
-                }
             } else if ui
                 .add_enabled_ui(context_here || can_start, |ui| {
-                    let label = if now_playing_here {
-                        gettext(locale, "Pause")
-                    } else {
-                        gettext(locale, "Play")
-                    };
-                    if pills {
-                        theme::wide_pill(ui, &palette, icon, &label, pill, true, None)
-                    } else {
-                        theme::circle_button(
-                            ui,
-                            icon,
-                            56.0,
-                            palette.accent,
-                            palette.accent_hover,
-                            palette.on_accent,
-                            &label,
-                        )
-                    }
+                    theme::circle_button(
+                        ui,
+                        icon,
+                        56.0,
+                        palette.accent,
+                        palette.accent_hover,
+                        palette.on_accent,
+                        &if now_playing_here {
+                            gettext(locale, "Pause")
+                        } else {
+                            gettext(locale, "Play")
+                        },
+                    )
                 })
                 .inner
                 .on_disabled_hover_text(gettext(locale, "No playable songs in this view").as_ref())
@@ -573,51 +408,36 @@ pub fn actions_row(
             let shuffle = app.playing_context_shuffle();
             let smart = app.shuffle_mode() == ShuffleMode::Smart;
             let next = app.next_shuffle(actions.play_uri.as_deref());
-            let icon = if smart {
-                Icon::ShuffleSmart
-            } else {
-                Icon::Shuffle
-            };
-            // What a click does, which the pill's own word does not say.
-            let tooltip = if matches!(next, Action::SetSmartShuffle) {
-                gettext(locale, "Smart Shuffle")
-            } else if shuffle {
-                gettext(locale, "Shuffle off")
-            } else {
-                gettext(locale, "Shuffle")
-            };
-            let button = if pills {
-                theme::wide_pill(
-                    ui,
-                    &palette,
-                    icon,
-                    &gettext(locale, "Shuffle"),
-                    pill,
-                    false,
-                    shuffle.then_some(palette.accent),
-                )
-                .on_hover_text(tooltip.as_ref())
-            } else {
-                theme::icon_button(
-                    ui,
-                    icon,
-                    26.0,
-                    if shuffle {
-                        palette.accent
-                    } else {
-                        palette.secondary
-                    },
-                    // Keep shuffle green under the pointer, or turning it on
-                    // looks like nothing happened until the pointer leaves.
-                    if shuffle {
-                        palette.accent_hover
-                    } else {
-                        palette.text
-                    },
-                    &tooltip,
-                )
-            };
-            if button.clicked() {
+            if theme::icon_button(
+                ui,
+                if smart {
+                    Icon::ShuffleSmart
+                } else {
+                    Icon::Shuffle
+                },
+                26.0,
+                if shuffle {
+                    palette.accent
+                } else {
+                    palette.secondary
+                },
+                // Keep shuffle green under the pointer, or turning it on
+                // looks like nothing happened until the pointer leaves.
+                if shuffle {
+                    palette.accent_hover
+                } else {
+                    palette.text
+                },
+                &if matches!(next, Action::SetSmartShuffle) {
+                    gettext(locale, "Smart Shuffle")
+                } else if shuffle {
+                    gettext(locale, "Shuffle off")
+                } else {
+                    gettext(locale, "Shuffle")
+                },
+            )
+            .clicked()
+            {
                 app.actions.push(next);
             }
         }
@@ -692,16 +512,7 @@ pub fn actions_row(
                 }
             });
         }
-        if pills {
-            let width = ui.min_rect().right() - group_left;
-            let before = ui.data(|data| data.get_temp::<f32>(group));
-            if before.is_none_or(|before| (before - width).abs() > 0.5) {
-                ui.data_mut(|data| data.insert_temp(group, width));
-                ui.ctx()
-                    .request_discard("the page's buttons changed their width");
-            }
-        }
-        if beside && let Some(filter) = filter.take() {
+        if let Some(filter) = filter {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 widgets::search_field(
                     ui,
@@ -710,23 +521,11 @@ pub fn actions_row(
                     egui::Id::unique(("collection-filter", actions.name)),
                     filter,
                     &gettext(locale, "Filter"),
-                    if pills { PILL_FILTER_WIDTH } else { 220.0 },
+                    220.0,
                 );
             });
         }
     });
-    if let Some(filter) = filter {
-        ui.add_space(8.0);
-        widgets::search_field(
-            ui,
-            &palette,
-            locale,
-            egui::Id::unique(("collection-filter", actions.name)),
-            filter,
-            &gettext(locale, "Filter"),
-            room,
-        );
-    }
     ui.add_space(14.0);
 }
 

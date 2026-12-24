@@ -898,6 +898,35 @@ fn art_buckets(decoded: &image::DynamicImage) -> Option<Vec<(u64, [u8; 3])>> {
 /// Heavy enough that the cover turns into soft fields of its colours.
 const LYRICS_BLUR: f32 = 18.0;
 
+/// How much further from grey the backdrop's colours are than the cover's:
+/// blurring mixes them towards each other and dulls them.
+const LYRICS_COLOUR: f32 = 1.35;
+
+/// How light a colour looks, 0 to 1, as it is stored.
+fn lightness(pixel: egui::Color32) -> f32 {
+    (0.299 * f32::from(pixel.r()) + 0.587 * f32::from(pixel.g()) + 0.114 * f32::from(pixel.b()))
+        / 255.0
+}
+
+/// Gives a blurred cover back the colour the blur took.
+fn enrich(image: &mut egui::ColorImage) {
+    for pixel in image.pixels_mut() {
+        let grey = lightness(*pixel) * 255.0;
+        let alpha = pixel.a();
+        let richer = |channel: u8| {
+            (grey + (f32::from(channel) - grey) * LYRICS_COLOUR)
+                .round()
+                .clamp(0.0, f32::from(alpha)) as u8
+        };
+        *pixel = egui::Color32::from_rgba_premultiplied(
+            richer(pixel.r()),
+            richer(pixel.g()),
+            richer(pixel.b()),
+            alpha,
+        );
+    }
+}
+
 /// Blur applied to a library thumbnail standing in for a cover.
 ///
 /// Softening happens at the same bounded size as the backdrop, so this is
@@ -917,6 +946,8 @@ pub struct LyricsBackdrop {
     texture: Option<egui::TextureHandle>,
     /// Whether `texture` has no see-through pixel.
     opaque: bool,
+    /// How light `texture` is on the whole, 0 to 1.
+    lightness: f32,
 }
 
 /// How long a backdrop whose artwork failed to download waits to ask again.
@@ -942,6 +973,7 @@ impl LyricsBackdrop {
                 uri: uri.map(str::to_owned),
                 texture: self.texture.take().filter(|_| uri.is_some()),
                 opaque: self.opaque,
+                lightness: self.lightness,
                 ..Default::default()
             };
         }
@@ -959,7 +991,13 @@ impl LyricsBackdrop {
                 let result = match inner.fetch(&url).await {
                     Ok(bytes) => inner
                         .runtime
-                        .spawn_blocking(move || blurred_background(&bytes, LYRICS_BLUR))
+                        .spawn_blocking(move || {
+                            let mut image = blurred_background(&bytes, LYRICS_BLUR);
+                            if let Some(image) = &mut image {
+                                enrich(image);
+                            }
+                            image
+                        })
                         .await
                         .map_err(|error| error.to_string()),
                     Err(error) => Err(error),
@@ -974,6 +1012,10 @@ impl LyricsBackdrop {
                     self.opaque = image
                         .as_ref()
                         .is_some_and(|image| image.pixels().iter().all(|pixel| pixel.a() == 255));
+                    self.lightness = image.as_ref().map_or(0.0, |image| {
+                        image.pixels().iter().copied().map(lightness).sum::<f32>()
+                            / image.pixels().len().max(1) as f32
+                    });
                     self.texture = image.map(|image| {
                         ctx.load_texture("lyrics-backdrop", image, egui::TextureOptions::LINEAR)
                     });
@@ -996,6 +1038,11 @@ impl LyricsBackdrop {
     /// whatever is painted behind it through them.
     pub fn is_opaque(&self) -> bool {
         self.opaque
+    }
+
+    /// How light the backdrop last handed out is on the whole, 0 to 1.
+    pub fn lightness(&self) -> f32 {
+        self.lightness
     }
 }
 

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use egui::{Rect, Sense, Vec2, pos2, vec2};
+use egui::{CornerRadius, Rect, Sense, Vec2, pos2, vec2};
 
 use crate::api::models::{Album, Episode, PlayableItem, Playlist, Show, pick_image};
 use crate::app::App;
@@ -222,18 +222,17 @@ fn quick_access(app: &mut App, ui: &mut egui::Ui) {
                     } else {
                         palette.surface
                     };
-                    let radius = app.cover_radius(6.0);
-                    ui.painter().rect_filled(rect, radius, fill);
+                    ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
                     let cover = Rect::from_min_size(rect.min, Vec2::splat(TILE_HEIGHT));
                     if *liked {
-                        super::sidebar::liked_cover(ui, cover, radius);
+                        super::sidebar::liked_cover(ui, cover, 6.0);
                     } else {
                         widgets::paint_cover(
                             ui,
                             &palette,
                             image.as_deref(),
                             cover,
-                            radius,
+                            6.0,
                             Icon::Music,
                             Some(app.backend.art()),
                         );
@@ -348,8 +347,7 @@ fn made_for_you(app: &mut App, ui: &mut egui::Ui) {
             {
                 widgets::error_row(ui, app, message, Some(Page::Home));
             }
-            let featured = app.floating_panels();
-            playlist_cards(app, ui, "home-made_for_you-menu", &playlists, featured);
+            playlist_cards(app, ui, "home-made_for_you-menu", &playlists);
         },
     );
 }
@@ -370,7 +368,7 @@ fn top_mixes(app: &mut App, ui: &mut egui::Ui) {
         &palette,
         "top-mixes",
         &gettext(app.locale, "Your top mixes"),
-        |ui| playlist_cards(app, ui, "home-top_mixes-menu", &playlists, false),
+        |ui| playlist_cards(app, ui, "home-top_mixes-menu", &playlists),
     );
 }
 
@@ -450,17 +448,7 @@ fn release_card(app: &mut App, ui: &mut egui::Ui, album: &Album) {
         });
 }
 
-/// `featured` draws Apple Music's tall cards in place of the usual ones.
-fn playlist_cards(
-    app: &mut App,
-    ui: &mut egui::Ui,
-    menu: &str,
-    playlists: &[Playlist],
-    featured: bool,
-) {
-    if featured {
-        ui.spacing_mut().item_spacing.x = 16.0;
-    }
+fn playlist_cards(app: &mut App, ui: &mut egui::Ui, menu: &str, playlists: &[Playlist]) {
     for playlist in playlists {
         let subtitle = playlist
             .description
@@ -473,27 +461,15 @@ fn playlist_cards(
             });
         let context_here = app.playing_context_uri().as_deref() == Some(playlist.uri.as_str());
         let playing_here = context_here && app.believed_playing();
-        let card = if featured {
-            let art = app.art_px(widgets::FEATURE_CARD.y);
-            widgets::feature_card(
-                ui,
-                app,
-                pick_image(&playlist.images, art),
-                &playlist.name,
-                &subtitle,
-                playing_here,
-            )
-        } else {
-            let art = app.art_px(widgets::CARD_ART);
-            widgets::card(
-                ui,
-                app,
-                pick_image(&playlist.images, art),
-                &playlist.name,
-                &subtitle,
-                widgets::CardCover::square(playing_here),
-            )
-        };
+        let card_art = app.art_px(widgets::CARD_ART);
+        let card = widgets::card(
+            ui,
+            app,
+            pick_image(&playlist.images, card_art),
+            &playlist.name,
+            &subtitle,
+            widgets::CardCover::square(playing_here),
+        );
         if card.play {
             if context_here {
                 app.actions.push(Action::TogglePlay);
