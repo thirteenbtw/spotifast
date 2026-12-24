@@ -11,6 +11,9 @@ use crate::theme::{self, Icon};
 
 use super::widgets;
 
+/// How to bring one's Spotify history into stats.fm.
+const IMPORT_HELP: &str = "https://support.spotistats.app/import";
+
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let locale = app.locale;
@@ -115,6 +118,29 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
     });
     ui.add_space(16.0);
+
+    if stats.lacks_counts() {
+        ui.horizontal_wrapped(|ui| {
+            theme::subtle(
+                ui,
+                &palette,
+                &gettext(
+                    locale,
+                    "stats.fm shows how often you played each song only after you import your Spotify history.",
+                ),
+            );
+            let how = theme::link(
+                ui,
+                gettext(locale, "How to import it"),
+                theme::regular(13.0),
+                palette.accent,
+            );
+            if how.clicked() {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(IMPORT_HELP));
+            }
+        });
+        ui.add_space(12.0);
+    }
 
     if !stats.artists.is_empty() {
         widgets::shelf(
@@ -278,8 +304,13 @@ fn track_row(app: &mut App, ui: &mut egui::Ui, entry: &Entry) -> bool {
     response.clicked()
 }
 
-/// "17 streams · 76 min", as much as stats.fm told.
+/// "17 streams · 76 min", as much as stats.fm told. It counts single songs,
+/// artists and albums only for profiles that imported their Spotify history,
+/// so without a count there is nothing to say, not zero.
 fn streams_label(app: &App, entry: &Entry) -> String {
+    if entry.streams == 0 {
+        return String::new();
+    }
     let streams = format!(
         "{} {}",
         thousands(entry.streams),

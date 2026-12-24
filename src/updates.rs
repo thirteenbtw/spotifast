@@ -25,7 +25,7 @@ pub use fastframe_update::{
     CHECK_INTERVAL, DownloadState, Installation, Kind, Manager, Prepared, Release, Source,
     Unsupported, Updater,
 };
-use fastframe_update::{MacConfig, ManagedUpdate, ReqwestTransport, UpdateConfig};
+use fastframe_update::{MacConfig, MacTarget, ManagedUpdate, ReqwestTransport, UpdateConfig};
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -53,6 +53,8 @@ pub const CONFIG: UpdateConfig = UpdateConfig {
     // checksums.txt lists them (#737): an AppImage replaces itself with the
     // next one.
     appimage: true,
+    // The fork's only Mac build is for Apple silicon.
+    mac_target: MacTarget::Arm64Only,
     ..UpdateConfig::new(
         "thirteenbtw/spotifast",
         "Spotifast",

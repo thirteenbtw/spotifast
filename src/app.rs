@@ -1076,6 +1076,7 @@ pub struct App {
     pub local_files: Option<(std::path::PathBuf, std::sync::Arc<LocalFiles>)>,
     /// Requested shuffle mode, applied to every context until changed.
     shuffle_wanted: bool,
+    smart: smart_shuffle::SmartShuffle,
     /// The repeat mode saved by the last run, which the first local load
     /// starts with: the engine starts at off.
     repeat_wanted: RepeatMode,
@@ -1822,6 +1823,7 @@ impl App {
             played_row: None,
             local_files: None,
             shuffle_wanted: session.shuffle_on,
+            smart: smart_shuffle::SmartShuffle::new(session.smart_shuffle),
             repeat_wanted: RepeatMode::from_api(&session.repeat),
             shuffle_set_at: None,
             unavailable_at: Vec::new(),
@@ -3156,6 +3158,7 @@ impl App {
         // So does a Liked Songs play waiting for its songs.
         self.queued_play.is_some()
             || self.liked_play_wait.is_some()
+            || self.smart.holds_play()
             || self
                 .pending_play_at
                 .is_some_and(|at| at.elapsed() < Duration::from_secs(8))
@@ -3745,6 +3748,9 @@ impl App {
                     generation,
                     result,
                 } => self.receive_radio(&seed, generation, result),
+                Event::SmartMix { generation, result } => {
+                    self.receive_smart_mix(generation, result.map(|mix| *mix));
+                }
                 Event::Prerelease {
                     uri,
                     generation,
@@ -4493,6 +4499,7 @@ impl App {
         self.local_history = Default::default();
         // A held Liked Songs play belongs to the signed-out account.
         self.liked_play_wait = None;
+        self.smart.reset();
         self.pending_remote_volume = None;
         self.settled_remote_volume = None;
         self.chosen_repeat = None;
@@ -4659,7 +4666,9 @@ impl App {
         let track_changed =
             state.track != self.local.track || state.track_sequence != self.local.track_sequence;
         let reconnected = state.connected && !self.local.connected;
+        // A Smart Shuffle mix plays with the player's own shuffle off.
         if state.shuffle != self.local.shuffle
+            && !self.smart_mix_plays()
             && self
                 .shuffle_set_at
                 .is_none_or(|at| at.elapsed() > Duration::from_secs(5))
@@ -9720,6 +9729,7 @@ impl App {
                                 .as_ref()
                                 .map(|remote| remote.state.shuffle_state),
                         ) && previous != current
+                            && !self.smart_mix_plays()
                             && self
                                 .shuffle_set_at
                                 .is_none_or(|at| at.elapsed() > Duration::from_secs(5))
@@ -12415,7 +12425,7 @@ impl App {
             }
         }
         if let Some((request, shuffle_first)) = self.liked_play_wait.take() {
-            self.start_play(request, shuffle_first);
+            self.start_play_now(request, shuffle_first, None);
         }
     }
 
@@ -12446,6 +12456,27 @@ impl App {
     }
 
     fn start_play(&mut self, request: PlayRequest, shuffle_first: bool) {
+        let mix = self.take_smart_mix(&request);
+        if mix.is_none() && self.hold_for_smart_mix(&request, shuffle_first) {
+            self.soloist_handback = false;
+            self.liked_play_wait = None;
+            self.queued_play = None;
+            self.drop_held_requests();
+            return;
+        }
+        self.start_play_now(request, shuffle_first, mix);
+    }
+
+    /// Starts `request`, which plays the songs of `mix`, with its context,
+    /// when Smart Shuffle made one.
+    fn start_play_now(
+        &mut self,
+        request: PlayRequest,
+        shuffle_first: bool,
+        mix: Option<(String, crate::smart_shuffle::SmartMix)>,
+    ) {
+        let smart_context = mix.as_ref().map(|(context, _)| context.clone());
+        self.keep_smart_mix(mix);
         self.soloist_handback = false;
         // Whatever starts now replaces a play still waiting for Liked Songs,
         // or for the device list after a 404.
@@ -12475,8 +12506,9 @@ impl App {
             self.shuffle_wanted = true;
             self.queue_recheck_at = Some(Instant::now() + QUEUE_RECHECK);
         }
-        let shuffle = shuffle_first || self.shuffle_wanted;
-        if shuffle {
+        // A mix comes in its playing order: the player must not shuffle it.
+        let shuffle = smart_context.is_none() && (shuffle_first || self.shuffle_wanted);
+        if shuffle || smart_context.is_some() {
             // Starting a plain list turns shuffle off until the request
             // after it turns it on again. A poll answered in between must
             // not read as the listener having turned it off.
@@ -12556,14 +12588,15 @@ impl App {
             self.intent_track = None;
         }
         self.set_play_pending(keys);
-        if let Some(context) = request.context_uri.clone() {
-            self.note_recent_context(&context);
+        let shown_context = request.context_uri.clone().or(smart_context.clone());
+        if let Some(context) = &shown_context {
+            self.note_recent_context(context);
         }
         // Show a context as playing at once, or clear the previous context
         // for a plain track list. Spotify's state catches up behind it.
         self.assumed_context = Some(AssumedContext {
-            uri: request.context_uri.clone().unwrap_or_default(),
-            shuffle: shuffle.then_some(true),
+            uri: shown_context.unwrap_or_default(),
+            shuffle: (shuffle || smart_context.is_some()).then_some(true),
             at: Instant::now(),
         });
         self.queue_start_pending = Some(self.target());
@@ -12651,15 +12684,33 @@ impl App {
                         play: request,
                     });
                 } else {
+                    let unshuffle = smart_context.is_some()
+                        && (self.targets_own_soloist()
+                            || self
+                                .remote_fresh()
+                                .is_some_and(|remote| remote.state.shuffle_state));
                     self.backend.api(ApiRequest::Remote {
                         action: RemoteAction::Play,
-                        device_id,
+                        device_id: device_id.clone(),
                         play: Some(request),
                         position_ms: 0,
                         percent: 0,
                         flag: false,
                         repeat: String::new(),
                     });
+                    if unshuffle {
+                        // Whichever arrives first, the mix keeps its order:
+                        // turning shuffle off restores it.
+                        self.backend.api(ApiRequest::Remote {
+                            action: RemoteAction::Shuffle,
+                            device_id,
+                            play: None,
+                            position_ms: 0,
+                            percent: 0,
+                            flag: false,
+                            repeat: String::new(),
+                        });
+                    }
                 }
                 self.optimistic_playing = Some((true, Instant::now()));
             }
@@ -13077,6 +13128,9 @@ impl App {
     }
 
     fn toggle_play(&mut self) {
+        if self.play_with_smart_choice() {
+            return;
+        }
         // A press now replaces a play waiting for the device list.
         self.drop_held_requests();
         self.soloist_handback = false;
@@ -13456,6 +13510,9 @@ impl App {
     }
 
     fn set_shuffle(&mut self, shuffle: bool) {
+        if self.leave_smart_shuffle(shuffle) {
+            return;
+        }
         // A Shuffle Play still waiting for Liked Songs follows this newer
         // choice, which `shuffle_wanted` now holds, rather than turning
         // shuffle back on when it starts.
@@ -15016,6 +15073,8 @@ impl App {
                     | Action::ToggleShuffle
                     | Action::CycleRepeat
                     | Action::SetShuffle(_)
+                    | Action::SetSmartShuffle
+                    | Action::CycleShuffle
                     | Action::SetRepeat(_)
                     | Action::Transfer(_)
                     | Action::ActivateReceiver(_)
@@ -15074,7 +15133,7 @@ impl App {
                 | Action::Previous
                 | Action::Transfer(_)
                 | Action::SetSoloist(_)
-        ) && self.liked_play_wait.take().is_some()
+        ) && (self.liked_play_wait.take().is_some() | self.smart.drop_held_play())
         {
             self.clear_play_pending();
         }
@@ -15212,6 +15271,13 @@ impl App {
                     self.play_request(request, false);
                 }
                 RowContext::Queue => self.play_queue_item(index as usize, uri),
+                // Smart Shuffle has an order of its own, whatever the sort.
+                RowContext::View { context_uri, .. }
+                    if !uri.is_empty() && self.smart_applies(&context_uri) =>
+                {
+                    let request = PlayRequest::context(context_uri).starting_at_uri(uri);
+                    self.play_request(request, false);
+                }
                 RowContext::View {
                     uris, context_uri, ..
                 } => {
@@ -15358,6 +15424,11 @@ impl App {
                 self.set_shuffle(!shuffle);
             }
             Action::SetShuffle(shuffle) => self.set_shuffle(shuffle),
+            Action::SetSmartShuffle => self.set_smart_shuffle(),
+            Action::CycleShuffle => {
+                let next = self.next_shuffle(None);
+                self.apply(next, ctx);
+            }
             Action::CycleRepeat => {
                 let mode = self.now_playing().map(|now| now.repeat).unwrap_or_default();
                 self.set_repeat(mode.next());
@@ -17886,6 +17957,7 @@ impl App {
                     .map(|queue| queue.queue.iter().take(30).cloned().collect())
                     .unwrap_or_default(),
                 shuffle_on: self.shuffle_wanted,
+                smart_shuffle: self.smart.wanted,
                 repeat: self.local_repeat().api_name().into(),
                 sorts: self
                     .table_sorts
@@ -18643,6 +18715,8 @@ fn cover_error(locale: Locale, error: &crate::api::client::ApiError) -> String {
 }
 
 mod radio;
+mod smart_shuffle;
+pub use smart_shuffle::ShuffleMode;
 
 /// A list read before the playback session is up may come from a personal
 /// app, which cannot see Spotify's own playlists. The ones shown keep their
@@ -24165,6 +24239,222 @@ mod tests {
         let requests = app.backend.take_queue_requests();
         assert_eq!(requests.len(), 1);
         assert!(!format!("{requests:?}").contains("spotify:local:"));
+    }
+
+    const SMART_PLAYLIST: &str = "spotify:playlist:smart";
+
+    fn smart_app() -> (egui::Context, App) {
+        let ctx = egui::Context::default();
+        let mut app = headless_app();
+        app.attach(&ctx);
+        app.local_ready = true;
+        app.network_reachable = true;
+        app.local.connected = true;
+        app.shuffle_wanted = true;
+        app.smart.wanted = true;
+        assert!(matches!(app.target(), Target::Local));
+        app.backend.take_player_commands();
+        (ctx, app)
+    }
+
+    /// Own songs a, b, c and the suggestion p, in the order b, c, p, a.
+    fn smart_mix() -> crate::smart_shuffle::SmartMix {
+        use crate::smart_shuffle::{LensSong, SmartMix};
+        SmartMix::new(
+            [("a", 4), ("b", 1), ("p", 3), ("c", 2)]
+                .map(|(id, place)| LensSong {
+                    uri: format!("spotify:track:{id}"),
+                    pick: id == "p",
+                    place: Some(place),
+                })
+                .to_vec(),
+        )
+    }
+
+    fn sent_loads(app: &App) -> Vec<LoadSpec> {
+        app.backend
+            .take_player_commands()
+            .into_iter()
+            .filter_map(|command| match command {
+                PlayerCommand::Load(load) => Some(load),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn plays_locally(app: &mut App, uri: &str, playback: Playback) {
+        app.local.track = Some(crate::player::LocalTrack {
+            uri: uri.into(),
+            duration_ms: 200_000,
+            ..Default::default()
+        });
+        app.local.playback = playback;
+        app.intent_track = None;
+        app.optimistic_playing = None;
+    }
+
+    fn start_smart(ctx: &egui::Context, app: &mut App) -> LoadSpec {
+        app.apply(
+            Action::PlayContext {
+                uri: SMART_PLAYLIST.into(),
+                offset_uri: Some("spotify:track:c".into()),
+                offset_index: None,
+            },
+            ctx,
+        );
+        assert!(sent_loads(app).is_empty(), "the play waits for its mix");
+        assert!(app.play_pending("spotify:track:c"));
+        app.receive_smart_mix(app.smart.generation, Ok(smart_mix()));
+        let mut loads = sent_loads(app);
+        assert_eq!(loads.len(), 1);
+        loads.remove(0)
+    }
+
+    #[test]
+    fn smart_shuffle_plays_spotifys_order_from_the_chosen_song() {
+        let (ctx, mut app) = smart_app();
+        let load = start_smart(&ctx, &mut app);
+        assert_eq!(
+            load.uris,
+            ["c", "p", "a", "b"].map(|id| format!("spotify:track:{id}"))
+        );
+        assert_eq!(load.offset_index, Some(0));
+        assert_eq!(load.shuffle, None, "the player keeps the mix's order");
+        plays_locally(&mut app, "spotify:track:c", Playback::Playing);
+        assert_eq!(app.playing_context_uri().as_deref(), Some(SMART_PLAYLIST));
+        assert_eq!(app.shuffle_mode(), ShuffleMode::Smart);
+        assert!(app.is_smart_pick("spotify:track:p"));
+        assert!(!app.is_smart_pick("spotify:track:a"));
+
+        // The player reports its own shuffle as off; the button stays on.
+        app.shuffle_set_at = None;
+        app.local.shuffle = true;
+        let mut state = app.local.clone();
+        state.shuffle = false;
+        app.handle_local(state);
+        assert_eq!(app.shuffle_mode(), ShuffleMode::Smart);
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn a_failed_mix_plays_with_plain_shuffle_and_is_not_offered_again() {
+        let (ctx, mut app) = smart_app();
+        app.apply(
+            Action::PlayContext {
+                uri: SMART_PLAYLIST.into(),
+                offset_uri: Some("spotify:track:c".into()),
+                offset_index: None,
+            },
+            &ctx,
+        );
+        app.receive_smart_mix(app.smart.generation, Err("refused".into()));
+        let loads = sent_loads(&app);
+        assert_eq!(loads.len(), 1);
+        assert_eq!(loads[0].context_uri.as_deref(), Some(SMART_PLAYLIST));
+        assert_eq!(loads[0].shuffle, Some(true));
+        assert_eq!(app.toasts.len(), 1);
+        plays_locally(&mut app, "spotify:track:c", Playback::Playing);
+        assert_eq!(app.shuffle_mode(), ShuffleMode::On);
+        assert!(matches!(app.next_shuffle(None), Action::SetShuffle(false)));
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn a_newer_play_drops_the_mix_still_coming() {
+        let (ctx, mut app) = smart_app();
+        app.apply(
+            Action::PlayContext {
+                uri: SMART_PLAYLIST.into(),
+                offset_uri: None,
+                offset_index: None,
+            },
+            &ctx,
+        );
+        let generation = app.smart.generation;
+        app.play_request(
+            PlayRequest::context("spotify:album:x").starting_at_uri("spotify:track:z"),
+            false,
+        );
+        assert_eq!(sent_loads(&app).len(), 1);
+        app.receive_smart_mix(generation, Ok(smart_mix()));
+        assert!(sent_loads(&app).is_empty());
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn the_shuffle_button_goes_through_smart_shuffle_while_playing() {
+        let (ctx, mut app) = smart_app();
+        app.smart.wanted = false;
+        app.shuffle_wanted = false;
+        app.play_request(
+            PlayRequest::context(SMART_PLAYLIST).starting_at_uri("spotify:track:a"),
+            false,
+        );
+        plays_locally(&mut app, "spotify:track:a", Playback::Playing);
+        sent_loads(&app);
+        app.apply(Action::CycleShuffle, &ctx);
+        assert_eq!(app.shuffle_mode(), ShuffleMode::On);
+        app.apply(Action::CycleShuffle, &ctx);
+        assert_eq!(app.shuffle_mode(), ShuffleMode::Smart);
+        assert!(sent_loads(&app).is_empty(), "the song goes on meanwhile");
+        app.receive_smart_mix(app.smart.generation, Ok(smart_mix()));
+        let loads = sent_loads(&app);
+        assert_eq!(loads.len(), 1);
+        assert_eq!(loads[0].uris[0], "spotify:track:a");
+
+        // Off during a suggestion: it plays on, the playlist after it.
+        plays_locally(&mut app, "spotify:track:p", Playback::Playing);
+        app.apply(Action::CycleShuffle, &ctx);
+        assert_eq!(app.shuffle_mode(), ShuffleMode::Off);
+        assert!(!app.is_smart_pick("spotify:track:p"));
+        let loads = sent_loads(&app);
+        assert_eq!(loads.len(), 1);
+        assert_eq!(loads[0].uris[0], "spotify:track:p");
+        assert_eq!(loads[0].uris.len(), 4);
+        assert_eq!(app.playing_context_uri().as_deref(), Some(SMART_PLAYLIST));
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn smart_shuffle_turned_off_while_paused_waits_for_play() {
+        let (ctx, mut app) = smart_app();
+        start_smart(&ctx, &mut app);
+        plays_locally(&mut app, "spotify:track:c", Playback::Paused);
+        app.apply(Action::SetShuffle(false), &ctx);
+        assert!(sent_loads(&app).is_empty(), "a paused song stays paused");
+        assert_eq!(app.shuffle_mode(), ShuffleMode::Off);
+        app.apply(Action::TogglePlay, &ctx);
+        let loads = sent_loads(&app);
+        assert_eq!(loads.len(), 1);
+        assert_eq!(loads[0].context_uri.as_deref(), Some(SMART_PLAYLIST));
+        assert_eq!(loads[0].offset_uri.as_deref(), Some("spotify:track:c"));
+        assert_eq!(loads[0].shuffle, None);
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn a_remote_mix_plays_as_a_list_with_the_devices_shuffle_off() {
+        let (_ctx, mut app) = listening_on_soloist("soloist-smart-shuffle");
+        app.local_ready = true;
+        app.network_reachable = true;
+        app.shuffle_wanted = true;
+        app.smart.wanted = true;
+        app.backend.take_remote_play_requests();
+        app.backend.take_remote_shuffle_requests();
+        app.play_request(
+            PlayRequest::context(SMART_PLAYLIST).starting_at_uri("spotify:track:a"),
+            false,
+        );
+        assert!(app.backend.take_remote_play_requests().is_empty());
+        app.receive_smart_mix(app.smart.generation, Ok(smart_mix()));
+        let sent = app.backend.take_remote_play_requests();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent_play(&sent[0]).uris[0], "spotify:track:a");
+        assert!(matches!(
+            app.backend.take_remote_shuffle_requests()[..],
+            [ApiRequest::Remote { flag: false, .. }]
+        ));
+        app.backend.shutdown();
     }
 
     /// A selected list row loads without shuffle, then enables shuffle.
@@ -37602,6 +37892,63 @@ mod tests {
         app.backend.shutdown();
     }
 
+    /// The Add to playlist menu ticks the playlists that hold the song
+    /// already, and says so to a screen reader.
+    #[test]
+    fn add_to_playlist_ticks_the_playlists_that_hold_the_song() {
+        use crate::ui::widgets::{PickerMarks, PlaylistChecks, playlist_picker};
+
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let mut app = headless_app();
+        crate::demo::populate(&mut app);
+        let (id, _) = app
+            .editable_playlists()
+            .into_iter()
+            .next()
+            .expect("the demo has a playlist of its own");
+        let item = PlayableItem::Track(Track {
+            uri: "spotify:track:held".into(),
+            ..Default::default()
+        });
+        app.song_playlists_uri = item.uri().to_string();
+        app.song_playlists.insert(id, Some(true));
+        app.playlist_pages.clear();
+        let mut ticks = |app: &mut App, marked: bool| {
+            let mut shapes = 0;
+            for _ in 0..3 {
+                let held = marked.then(|| {
+                    let mut held = PlaylistChecks::new(app, &item);
+                    held.learn(app);
+                    held
+                });
+                let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    playlist_picker(
+                        ui,
+                        app,
+                        std::slice::from_ref(&item),
+                        &mut String::new(),
+                        PickerMarks::Held(held.clone()),
+                    );
+                });
+                output.textures_delta.clear();
+                let accent = app.palette.accent;
+                shapes = output
+                    .shapes
+                    .iter()
+                    .filter(|shape| {
+                        matches!(&shape.shape, egui::Shape::Rect(rect)
+                            if rect.brush.is_some() && rect.fill == accent)
+                    })
+                    .count();
+            }
+            shapes
+        };
+        let plain = ticks(&mut app, false);
+        assert_eq!(ticks(&mut app, true), plain + 1);
+        app.backend.shutdown();
+    }
+
     /// An open playlist that Spotify changed, as it does Release Radar each
     /// week, reads its rows again: on a check while it is shown, or when a
     /// song is played from it (#1634).
@@ -42136,6 +42483,9 @@ mod tests {
         assert_ne!(playing_context, other_collection);
         app.open(Page::Playlist("pl0".into()));
 
+        // On, the button offers Smart Shuffle first, then turns shuffle off.
+        click_collection_action(&ctx, &mut app, other_collection, egui::pos2(87.0, 28.0));
+        assert_eq!(app.shuffle_mode(), ShuffleMode::Smart);
         click_collection_action(&ctx, &mut app, other_collection, egui::pos2(87.0, 28.0));
         assert!(!app.playing_context_shuffle());
         assert_eq!(

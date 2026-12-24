@@ -143,7 +143,7 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             key(Modifiers::SHIFT, Key::ArrowLeft, Action::SeekBy(-10_000));
             key(Modifiers::SHIFT, Key::ArrowRight, Action::SeekBy(10_000));
             key(Modifiers::NONE, Key::M, Action::ToggleMute);
-            key(Modifiers::NONE, Key::S, Action::ToggleShuffle);
+            key(Modifiers::NONE, Key::S, Action::CycleShuffle);
             key(Modifiers::NONE, Key::R, Action::CycleRepeat);
             if !queue_key_is_the_lists {
                 key(Modifiers::NONE, Key::Q, Action::ToggleQueuePanel);
@@ -593,7 +593,7 @@ mod tests {
         );
         for (plain_key, modifiers, expected) in [
             (Key::M, Modifiers::NONE, Action::ToggleMute),
-            (Key::S, Modifiers::NONE, Action::ToggleShuffle),
+            (Key::S, Modifiers::NONE, Action::CycleShuffle),
             (Key::R, Modifiers::NONE, Action::CycleRepeat),
             (Key::Q, Modifiers::NONE, Action::ToggleQueuePanel),
             (Key::L, Modifiers::NONE, Action::ToggleLyricsPanel),

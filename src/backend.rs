@@ -48,6 +48,8 @@ const ALBUM_TYPE_BATCH: usize = 50;
 const AUDIOBOOK_BATCH: usize = 50;
 /// How long resolving a radio station and its songs may take.
 const RADIO_TIMEOUT: Duration = Duration::from_secs(20);
+/// A play waits for its Smart Shuffle mix, so it gives up sooner.
+const SMART_MIX_TIMEOUT: Duration = Duration::from_secs(8);
 
 /// The songs in `folder` and its subfolders by the `spotify:local:` URIs
 /// they play for, found exactly as the player finds them, so the songs a
@@ -1012,6 +1014,18 @@ pub enum Command {
         seed: String,
         generation: u64,
     },
+    /// Mix Spotify's suggestions into a playlist or Liked Songs through the
+    /// streaming session.
+    SmartMix {
+        context: String,
+        generation: u64,
+    },
+    /// Internal: a mix finished resolving for the session it started in.
+    SmartMixResolved {
+        session_generation: u64,
+        generation: u64,
+        result: Result<Box<crate::smart_shuffle::SmartMix>, String>,
+    },
     SetPrereleaseSaved {
         uri: String,
         saved: bool,
@@ -1250,6 +1264,11 @@ pub enum Event {
     /// The header the streaming session read for a library playlist the
     /// Web API listed blank.
     PlaylistHeader(Box<crate::api::models::Playlist>),
+    /// The Smart Shuffle mix of the request `generation`.
+    SmartMix {
+        generation: u64,
+        result: Result<Box<crate::smart_shuffle::SmartMix>, String>,
+    },
     /// The songs of the radio seeded by `seed`, for the request `generation`.
     Radio {
         seed: String,
@@ -3191,6 +3210,19 @@ impl Worker {
                     self.radio_waiting.insert(seed, generation);
                     self.start_radio();
                 }
+                Command::SmartMix {
+                    context,
+                    generation,
+                } => self.start_smart_mix(context, generation),
+                Command::SmartMixResolved {
+                    session_generation,
+                    generation,
+                    result,
+                } => {
+                    if self.signed_in && session_generation == *self.session.borrow() {
+                        self.emit(Event::SmartMix { generation, result });
+                    }
+                }
                 Command::RadioResolved {
                     session_generation,
                     seed,
@@ -4935,6 +4967,33 @@ impl Worker {
                 });
             });
         }
+    }
+
+    /// Resolves a Smart Shuffle mix. A play waits for the answer, so a
+    /// missing streaming session answers at once.
+    fn start_smart_mix(&mut self, context: String, generation: u64) {
+        let Some(engine) = self.engine.clone() else {
+            self.emit(Event::SmartMix {
+                generation,
+                result: Err("no streaming session".into()),
+            });
+            return;
+        };
+        let session_generation = *self.session.borrow();
+        let commands = self.commands.clone();
+        tokio::spawn(async move {
+            let mix = session_reads::smart_mix(engine.session(), &context);
+            let result = match tokio::time::timeout(SMART_MIX_TIMEOUT, mix).await {
+                Ok(Ok(mix)) => Ok(Box::new(mix)),
+                Ok(Err(error)) => Err(format!("{error:#}")),
+                Err(_) => Err("Spotify took too long to answer".into()),
+            };
+            let _ = commands.send(Command::SmartMixResolved {
+                session_generation,
+                generation,
+                result,
+            });
+        });
     }
 
     fn remove_playlist_rows(&self, playlist_id: String, rows: Vec<session_reads::RemovedRow>) {

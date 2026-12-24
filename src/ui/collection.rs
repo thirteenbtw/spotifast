@@ -7,7 +7,7 @@ use std::sync::Arc;
 use egui::{Align, Layout, Rect, Sense, Vec2, pos2, vec2};
 
 use crate::api::models::{Album, Image, PlayableItem, Playlist, pick_image};
-use crate::app::App;
+use crate::app::{App, ShuffleMode};
 use crate::i18n::{Locale, gettext, ngettext, pgettext};
 use crate::model::{
     Action, Dialog, DragTrack, Loadable, Page, PagedList, RowContext, RowPick, SortColumn,
@@ -406,9 +406,15 @@ pub fn actions_row(
                 }
             }
             let shuffle = app.playing_context_shuffle();
+            let smart = app.shuffle_mode() == ShuffleMode::Smart;
+            let next = app.next_shuffle(actions.play_uri.as_deref());
             if theme::icon_button(
                 ui,
-                Icon::Shuffle,
+                if smart {
+                    Icon::ShuffleSmart
+                } else {
+                    Icon::Shuffle
+                },
                 26.0,
                 if shuffle {
                     palette.accent
@@ -422,7 +428,9 @@ pub fn actions_row(
                 } else {
                     palette.text
                 },
-                &if shuffle {
+                &if matches!(next, Action::SetSmartShuffle) {
+                    gettext(locale, "Smart Shuffle")
+                } else if shuffle {
                     gettext(locale, "Shuffle off")
                 } else {
                     gettext(locale, "Shuffle")
@@ -430,7 +438,7 @@ pub fn actions_row(
             )
             .clicked()
             {
-                app.actions.push(Action::SetShuffle(!shuffle));
+                app.actions.push(next);
             }
         }
         if let Some((uri, saved)) = &actions.saved {

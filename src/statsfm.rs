@@ -74,6 +74,20 @@ pub struct Stats {
     pub albums: Vec<Entry>,
 }
 
+impl Stats {
+    /// Whether stats.fm ranked the profile's listening without counting it,
+    /// as it does until the listener imports their Spotify history.
+    pub fn lacks_counts(&self) -> bool {
+        let mut entries = self
+            .tracks
+            .iter()
+            .chain(&self.artists)
+            .chain(&self.albums)
+            .peekable();
+        entries.peek().is_some() && entries.all(|entry| entry.streams == 0)
+    }
+}
+
 // ---- The API's JSON -------------------------------------------------------
 
 #[derive(Deserialize)]
@@ -341,6 +355,30 @@ mod tests {
         assert_eq!(user_id("https://stats.fm/sjoerd/"), Some("sjoerd".into()));
         assert_eq!(user_id("@sjoerd"), Some("sjoerd".into()));
         assert_eq!(user_id("  "), None);
+    }
+
+    #[test]
+    fn a_profile_without_imported_history_lacks_counts() {
+        let json =
+            r#"{"position":1,"streams":null,"playedMs":null,"artist":{"name":"Amon Tobin"}}"#;
+        let top: TopJson<ArtistJson> = serde_json::from_str(json).unwrap();
+        let uncounted = entry(top, |artist| {
+            (
+                artist.name,
+                String::new(),
+                artist.image,
+                artist.external_ids,
+            )
+        });
+        let mut stats = Stats::default();
+        assert!(!stats.lacks_counts(), "nothing ranked, nothing missing");
+        stats.artists.push(uncounted);
+        assert!(stats.lacks_counts());
+        stats.tracks.push(Entry {
+            streams: 3,
+            ..Entry::default()
+        });
+        assert!(!stats.lacks_counts());
     }
 
     #[test]
