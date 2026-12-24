@@ -3165,7 +3165,11 @@ pub fn card(
             );
         }
         let image_rect = Rect::from_min_size(rect.min + vec2(PAD, PAD), Vec2::splat(image_size));
-        let radius = if circular { image_size / 2.0 } else { 6.0 };
+        let radius = if circular {
+            image_size / 2.0
+        } else {
+            app.cover_radius(6.0)
+        };
         paint_shadow(ui, &palette, image_rect, radius);
         paint_cover(
             ui,
@@ -3243,6 +3247,116 @@ pub fn card(
     }
 }
 
+/// A [`feature_card`]'s size.
+pub const FEATURE_CARD: Vec2 = vec2(216.0, 276.0);
+
+/// Apple Music's tall card: the cover fills it, with the title and the
+/// subtitle over its foot.
+pub fn feature_card(
+    ui: &mut Ui,
+    app: &mut App,
+    image: Option<&str>,
+    title: &str,
+    subtitle: &str,
+    playing: bool,
+) -> CardResponse {
+    const PAD: f32 = 16.0;
+    const RADIUS: u8 = 16;
+    let palette = app.palette;
+    let (rect, response) = ui.allocate_exact_size(FEATURE_CARD, Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Button,
+            ui.is_enabled(),
+            format!("{title}, {subtitle}"),
+        )
+    });
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
+    let mut play = false;
+    if ui.is_rect_visible(rect) {
+        paint_cover(
+            ui,
+            &palette,
+            image,
+            rect,
+            f32::from(RADIUS),
+            Icon::Music,
+            Some(app.backend.art()),
+        );
+        let white = Color32::WHITE;
+        let quiet = Color32::from_white_alpha(205);
+        let width = rect.width() - 2.0 * PAD;
+        let title = ellipsized(ui, title, theme::bold(18.0), white, width, 2);
+        let subtitle = ellipsized(ui, subtitle, theme::regular(12.5), quiet, width, 2);
+        // Dark enough under the words for white to read on any cover, and
+        // clear of the rounded corners at the foot.
+        let words = title.size().y + 3.0 + subtitle.size().y + PAD;
+        let shade = Color32::from_black_alpha(175);
+        let foot = rect.bottom() - f32::from(RADIUS);
+        let dark = (rect.bottom() - words).min(foot);
+        paint_vertical_gradient(
+            ui,
+            Rect::from_x_y_ranges(rect.x_range(), (dark - 70.0)..=dark),
+            Color32::TRANSPARENT,
+            shade,
+        );
+        ui.painter().rect_filled(
+            Rect::from_x_y_ranges(rect.x_range(), dark..=rect.bottom()),
+            CornerRadius {
+                sw: RADIUS,
+                se: RADIUS,
+                ..CornerRadius::ZERO
+            },
+            shade,
+        );
+        let place = |galley: &egui::Galley, y: f32| match galley.job.halign {
+            Align::RIGHT => pos2(rect.right() - PAD, y),
+            Align::Center => pos2(rect.center().x, y),
+            _ => pos2(rect.left() + PAD, y),
+        };
+        let below = rect.bottom() - PAD - subtitle.size().y;
+        let above = below - 3.0 - title.size().y;
+        ui.painter().galley(place(&title, above), title, white);
+        ui.painter()
+            .galley(place(&subtitle, below), subtitle, quiet);
+
+        if ui.rect_contains_pointer(rect) {
+            let button = Rect::from_center_size(
+                pos2(rect.right() - 34.0, rect.top() + 34.0),
+                Vec2::splat(40.0),
+            );
+            let mut child = ui.new_child(
+                UiBuilder::new()
+                    .max_rect(button)
+                    .layout(Layout::centered_and_justified(egui::Direction::LeftToRight)),
+            );
+            play = theme::circle_button(
+                &mut child,
+                if playing {
+                    Icon::PauseFilled
+                } else {
+                    Icon::PlayFilled
+                },
+                40.0,
+                white,
+                white,
+                Color32::BLACK,
+                &gettext(app.locale, if playing { "Pause" } else { "Play" }),
+            )
+            .clicked();
+        }
+    }
+    crate::autoscroll::row(ui, &response);
+    theme::focus_ring(ui, &response);
+    CardResponse {
+        clicked: response.clicked() && !play,
+        response,
+        play,
+    }
+}
+
 /// A horizontal shelf of cards with a title.
 pub fn shelf(
     ui: &mut Ui,
@@ -3282,7 +3396,7 @@ const SHELF_PAGE_SECONDS: f32 = 0.35;
 fn shelf_cards(ui: &mut Ui, id: &str, add_contents: impl FnOnce(&mut Ui)) {
     ui.add_space(4.0);
     let ctx = ui.ctx().clone();
-    let target_id = egui::Id::new(("shelf-page-target", id));
+    let target_id = egui::Id::unique(("shelf-page-target", id));
     let last_id = target_id.with("last-offset");
     let target = ctx.data(|data| data.get_temp::<f32>(target_id));
     let last = ctx

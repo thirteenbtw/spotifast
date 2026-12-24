@@ -1,6 +1,6 @@
-//! The zip reader behind `.wsz` skin files.
+//! The zip reader behind MilkDrop's preset packs.
 //!
-//! A skin is a small archive of stored or deflated entries and nothing more.
+//! A pack is an archive of stored or deflated entries and nothing more.
 //! The `zip` crate would be a new dependency for that narrow use, while
 //! flate2 is already compiled for reqwest's gzip support, so inflating here
 //! costs nothing new. The reader takes the sizes from the central directory,
@@ -67,7 +67,8 @@ fn find_local_header(data: &[u8], name: &str) -> Option<usize> {
 }
 
 impl Entry {
-    /// The final path component in lower case, which is how skin files are
+    #[cfg(test)]
+    /// The final path component in lower case, which is how skin files were
     /// looked up: Winamp ran on a case-insensitive file system, and skins
     /// often nest everything in a folder.
     pub fn file_name(&self) -> String {
@@ -162,47 +163,6 @@ impl<'a> Archive<'a> {
     }
 }
 
-/// The lower-case file names in the archive at `path`, read from its central
-/// directory alone: the end of the file, not every entry's bytes, so a
-/// listing of the skins folder stays cheap.
-pub fn file_names(path: &std::path::Path) -> Result<Vec<String>, ZipError> {
-    use std::io::{Read, Seek, SeekFrom};
-    let unreadable = |_| ZipError::NotAnArchive;
-    let mut file = std::fs::File::open(path).map_err(unreadable)?;
-    let length = file.metadata().map_err(unreadable)?.len();
-    let tail_start = length.saturating_sub((END_RECORD_LEN + MAX_COMMENT_LEN) as u64);
-    file.seek(SeekFrom::Start(tail_start)).map_err(unreadable)?;
-    let mut tail = Vec::new();
-    file.read_to_end(&mut tail).map_err(unreadable)?;
-    let end = find_end_record(&tail).ok_or(ZipError::NotAnArchive)?;
-    let count = usize::from(u16_at(&tail, end + 10)?);
-    let size = u64::from(u32_at(&tail, end + 12)?);
-    let offset = u64::from(u32_at(&tail, end + 16)?);
-    if offset.checked_add(size).is_none_or(|stop| stop > length) || size > ENTRY_LIMIT as u64 {
-        return Err(ZipError::Truncated);
-    }
-    file.seek(SeekFrom::Start(offset)).map_err(unreadable)?;
-    let mut directory = vec![0; size as usize];
-    file.read_exact(&mut directory).map_err(unreadable)?;
-    let mut names = Vec::with_capacity(count);
-    let mut cursor = 0;
-    for _ in 0..count {
-        if u32_at(&directory, cursor)? != CENTRAL_HEADER {
-            return Err(ZipError::NotAnArchive);
-        }
-        let name_len = usize::from(u16_at(&directory, cursor + 28)?);
-        let extra_len = usize::from(u16_at(&directory, cursor + 30)?);
-        let comment_len = usize::from(u16_at(&directory, cursor + 32)?);
-        let name = String::from_utf8_lossy(slice(&directory, cursor + 46, name_len)?);
-        if !name.ends_with(['/', '\\']) {
-            let base = name.rsplit(['/', '\\']).next().unwrap_or("");
-            names.push(base.to_ascii_lowercase());
-        }
-        cursor += 46 + name_len + extra_len + comment_len;
-    }
-    Ok(names)
-}
-
 /// The end-of-central-directory record sits at the very end, behind an
 /// optional comment, so it is found by scanning backwards.
 fn find_end_record(data: &[u8]) -> Option<usize> {
@@ -234,10 +194,11 @@ fn u32_at(data: &[u8], at: usize) -> Result<u32, ZipError> {
 
 /// The DOS date every entry is stamped with: 1980-01-01, the epoch of the
 /// format, since a skin's files carry no meaningful time.
+#[cfg(test)]
 const EPOCH_DATE: u16 = (1 << 5) | 1;
 
-/// Writes an archive: one entry per `(name, bytes, deflate)`. The built-in
-/// skin is packed with this, and tests use it to make skins to read back.
+/// Writes an archive to read back: one entry per `(name, bytes, deflate)`.
+#[cfg(test)]
 pub fn write(entries: &[(&str, &[u8], bool)]) -> Vec<u8> {
     use std::io::Write;
 

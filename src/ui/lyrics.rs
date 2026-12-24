@@ -11,8 +11,6 @@ use super::widgets;
 
 const LINE_SIZE: f32 = 19.0;
 const LINE_GAP: f32 = 10.0;
-/// The gap between lines in full screen, wider than the panel's.
-const FULLSCREEN_LINE_GAP: f32 = 27.0;
 /// Where the line being sung sits, as a fraction of the visible lyrics from
 /// the top: high up, so the lines to come fill most of the view.
 const SUNG_LINE_AT: f32 = 0.2;
@@ -210,11 +208,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         .default_size(app.settings.lyrics_width)
         .size_range(fit.range.clone())
         .show_separator_line(false)
-        .frame(
-            Frame::new()
-                .fill(palette.panel)
-                .inner_margin(Margin::symmetric(12, 12)),
-        );
+        .frame(super::side_frame(app, false, Margin::symmetric(12, 12)));
     let response = panel.show(ui, |ui| {
         let window_controls = super::window_controls_reservation(
             ui.ctx(),
@@ -727,18 +721,24 @@ fn fullscreen_content_width(viewport_width: f32) -> f32 {
     (viewport_width * 0.72).clamp(400.0, 960.0).min(available)
 }
 
-fn preferred_backdrop_art(small: Option<String>, large: Option<String>) -> Option<String> {
+pub(super) fn preferred_backdrop_art(
+    small: Option<String>,
+    large: Option<String>,
+) -> Option<String> {
     small.or(large)
 }
 
 /// How bright the brightest of the picture may stay behind the words, so a
 /// white preset reads like the dimmed art does.
+#[cfg(any(test, feature = "milkdrop"))]
 const BACKDROP_GLOW: f32 = 0.2;
 /// The dimming's limits: even a dark preset's sparks stay this far under the
 /// white of the words, and a bright one is never lost altogether.
+#[cfg(any(test, feature = "milkdrop"))]
 const BACKDROP_DIM: std::ops::RangeInclusive<f32> = 0.2..=0.32;
 
 /// How much of the picture's brightness to keep, for one this bright.
+#[cfg(any(test, feature = "milkdrop"))]
 fn backdrop_dim(glow: f32) -> f32 {
     (BACKDROP_GLOW / glow.max(0.01)).clamp(*BACKDROP_DIM.start(), *BACKDROP_DIM.end())
 }
@@ -1001,7 +1001,7 @@ fn flowing_image(
     egui::Shape::mesh(mesh)
 }
 
-fn cover_uv(view: egui::Vec2, image: egui::Vec2) -> Rect {
+pub(super) fn cover_uv(view: egui::Vec2, image: egui::Vec2) -> Rect {
     let ratio = (view.x / view.y.max(1.0)) / (image.x / image.y.max(1.0));
     let size = if ratio > 1.0 {
         vec2(1.0, 1.0 / ratio)
@@ -1106,7 +1106,7 @@ pub(super) struct Extras {
 
 impl Extras {
     fn id() -> egui::Id {
-        egui::Id::new("fullscreen-lyrics-extras")
+        egui::Id::unique("fullscreen-lyrics-extras")
     }
 
     pub(super) fn of(ctx: &egui::Context) -> Self {
@@ -1139,7 +1139,7 @@ fn interlude_dots(
 ) {
     let ctx = ui.ctx().clone();
     let open = ctx.animate_bool_with_time(
-        egui::Id::new("interlude-dots").with(key),
+        egui::Id::unique("interlude-dots").with(key),
         resting,
         crate::motion::seconds(&ctx, 0.3),
     );
@@ -1504,7 +1504,7 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                 let is_active = active == Some(index) && !resting;
                 let lit = if lyrics.synced {
                     ui.ctx().animate_bool_with_time(
-                        egui::Id::new("lyric-line").with(("fullscreen", &now.uri, index)),
+                        egui::Id::unique("lyric-line").with(("fullscreen", &now.uri, index)),
                         is_active,
                         crate::motion::seconds(ui.ctx(), 0.3),
                     )
@@ -1657,7 +1657,7 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
     if manual_scroll && app.lyrics_following {
         app.actions.push(Action::PauseLyricsFollow);
     }
-    let scrolled_id = egui::Id::new("fullscreen-lyrics-scrolled");
+    let scrolled_id = egui::Id::unique("fullscreen-lyrics-scrolled");
     let clock = ui.input(|input| input.time);
     if manual_scroll {
         ui.data_mut(|data| data.insert_temp(scrolled_id, clock));

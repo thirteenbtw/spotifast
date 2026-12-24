@@ -11,7 +11,9 @@ use crate::model::{Action, Loadable, Page, RowContext};
 use crate::theme::{self, Icon};
 use crate::util;
 
-use super::collection::{Hero, HeroArt, hero, hero_images, refresh_menu_item};
+use super::collection::{
+    Hero, HeroArt, hero, hero_buttons, hero_images, hero_play, refresh_menu_item,
+};
 use super::widgets;
 
 pub const EPISODE_ROW_HEIGHT: f32 = 128.0;
@@ -207,28 +209,10 @@ fn show_actions(
     let palette = app.palette;
     let locale = app.locale;
     let saved = app.is_saved(&show.uri).unwrap_or(false);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 18.0;
+    hero_buttons(app, ui, |app, ui| {
         if let Some(latest) = latest {
-            if app.play_pending(&latest.uri) {
-                theme::circle_spinner(
-                    ui,
-                    56.0,
-                    palette.accent,
-                    palette.on_accent,
-                    &gettext(locale, "Starting…"),
-                );
-            } else if theme::circle_button(
-                ui,
-                Icon::PlayFilled,
-                56.0,
-                palette.accent,
-                palette.accent_hover,
-                palette.on_accent,
-                &gettext(locale, "Play latest episode"),
-            )
-            .clicked()
-            {
+            let pending = app.play_pending(&latest.uri);
+            if hero_play(app, ui, pending, &gettext(locale, "Play latest episode")) {
                 app.actions.push(Action::PlayEpisode {
                     uri: latest.uri.clone(),
                     resume_ms: latest.resume_ms(),

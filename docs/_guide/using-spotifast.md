@@ -328,7 +328,6 @@ yield to the focused control.
 
 This is the first part of screen-reader support. Windows testing with NVDA
 remains tracked in [#262](https://github.com/crmne/spotifast/issues/262).
-Winamp skins do not yet have equivalent accessibility coverage.
 
 ## Keyboard shortcuts
 
@@ -601,14 +600,14 @@ and raises Spotifast. Use **Show or hide Spotifast** in the tray menu to hide
 it again.
 
 Closing to the tray removes the window and its preview. Reopening the main
-window or switching to the Winamp window creates its controls again. Media
+window or switching to the mini player creates its controls again. Media
 keys and the system's now-playing controls continue working while the window
 is closed.
 
-For the Winamp mini player, turn off **Show in taskbar** under
-**Settings > Mini player**, or **Show in taskbar** in its options menu.
+For the mini player, turn off **Show in taskbar** under
+**Settings > Mini player**.
 The choice survives restarts. The mini player stays visible; the tray icon,
-**Ctrl+M**, the skin logo, and launching Spotifast again remain ways to reach
+**Ctrl+M**, and launching Spotifast again remain ways to reach
 the app. Returning to the main window always restores its taskbar button.
 Changing the option while the mini player is open replaces that window while
 playback continues. This setting is available on Windows and in Linux X11
@@ -629,7 +628,7 @@ position left on an unplugged display.
 Click Spotifast's menu-bar icon to open its menu. From there you can show or
 hide the window, control playback, or quit Spotifast. The menu opens from
 either a primary or secondary click, as other macOS menu-bar items do.
-It stays available with the main window open, with the Winamp mini player,
+It stays available with the main window open, with the mini player,
 and after closing the window to the menu bar.
 
 Spotifast also shows its Dock icon when run directly through Cargo, without

@@ -57,9 +57,7 @@ struct Cli {
     /// `library-list-narrow`, `library-list-wide`, `library-grid`, `library-grid-narrow`,
     /// `library-grid-wide`, `waiting-for-browser`, `sign-in-returning`, `sign-in-malformed`,
     /// `sign-in-shared-retired`, `sign-in-unknown-client`, `sign-in-not-allowed`,
-    /// `shared-grant`, or `own-app`. `wmp-skin=PATH` wears a Windows Media
-    /// Player skin, and `wmp-run=SCRIPT` runs script in it once it starts
-    /// (`|` for a comma), to open a drawer or view for a capture.
+    /// `shared-grant`, `mini`, or `own-app`.
     #[cfg(feature = "demo")]
     #[arg(long)]
     demo_show: Option<String>,
@@ -666,7 +664,10 @@ pub(crate) fn run() -> eframe::Result<()> {
         };
         #[cfg(not(feature = "demo"))]
         let options = native_options(false, mini, None, geometry);
-        let options = profile_options(options, window_file.clone());
+        let mut options = profile_options(options, window_file.clone());
+        if lease.peek(|app| !app.settings.winamp_window && app.backdrop().see_through()) {
+            options.viewport = options.viewport.with_transparent(true);
+        }
         #[cfg(windows)]
         let thumbbar_enabled = desktop_surfaces && options.viewport.taskbar != Some(false);
         #[cfg(target_os = "linux")]
@@ -753,6 +754,8 @@ pub(crate) fn run() -> eframe::Result<()> {
                 drag: demo_drag,
                 stalls: fastframe_shell::StallWatch::default(),
                 screen_asked: None,
+                #[cfg(windows)]
+                backdrop: None,
             }))
         }));
         fastframe_graphics::Graphics::new("Spotifast")
@@ -766,11 +769,11 @@ pub(crate) fn run() -> eframe::Result<()> {
     })
 }
 
-/// The Winamp mini player's window, when that is the window to open.
+/// The mini player's window, when that is the window to open.
 struct MiniWindow {
     /// A first size; the window corrects it once it knows the display.
     size: egui::Vec2,
-    /// Where it was. Only the position is used: the skin sets the size,
+    /// Where it was. Only the position is used: it has one size,
     /// and the mini player is never maximized.
     geometry: Geometry,
     on_top: bool,
@@ -781,7 +784,7 @@ struct MiniWindow {
 impl MiniWindow {
     fn wanted(app: &app::App) -> Option<Self> {
         app.settings.winamp_window.then(|| Self {
-            size: spotifast::ui::winamp::initial_size(&app.settings, &app.winamp.skin),
+            size: spotifast::ui::mini::SIZE,
             geometry: Geometry {
                 position: app.winamp.geometry.position,
                 ..Geometry::default()
@@ -914,8 +917,7 @@ fn native_options(
     let viewport = match mini {
         Some(mini) => {
             let level = app::on_top_window_level(mini.on_top);
-            // See-through, for skins that are not rectangles; the skin
-            // paints every pixel that is the window. MilkDrop runs in its own
+            // See-through outside its rounded corners. MilkDrop runs in its own
             // process, so nothing else shares this window's surface.
             let viewport = viewport
                 .with_decorations(false)
@@ -1096,8 +1098,8 @@ mod native_window_tests {
         assert_eq!(demo.viewport.maximized, None);
     }
 
-    /// The mini player takes only its position from what was remembered: the
-    /// skin sets its size, and it is never maximized.
+    /// The mini player takes only its position from what was remembered: it
+    /// has one size, and it is never maximized.
     #[test]
     fn the_mini_player_takes_only_its_position() {
         let mini = MiniWindow {
@@ -1120,37 +1122,28 @@ mod native_window_tests {
     #[test]
     fn only_the_main_window_persists_framework_geometry() {
         assert!(native_options(false, None, None, Geometry::default()).persist_window);
-        for shaded in [false, true] {
-            let settings = settings::Settings {
-                winamp_shaded: shaded,
-                skin_scale: Some(2),
-                ..Default::default()
-            };
-            let size =
-                spotifast::ui::winamp::initial_size(&settings, &spotifast::skin::Skin::builtin());
-            let options = native_options(
-                false,
-                Some(MiniWindow {
-                    size,
-                    geometry: Geometry {
-                        position: Some([300.0, 200.0]),
-                        ..Geometry::default()
-                    },
-                    on_top: false,
-                    taskbar: true,
-                    storage_path: std::path::PathBuf::from("cache/winamp.ron"),
-                }),
-                None,
-                Geometry::default(),
-            );
-            assert!(
-                !options.persist_window,
-                "mini geometry must not overwrite main"
-            );
-            assert_eq!(options.viewport.inner_size, Some(size));
-            assert_eq!(options.viewport.position, Some(egui::pos2(300.0, 200.0)));
-            assert!(options.persistence_path.is_some());
-        }
+        let options = native_options(
+            false,
+            Some(MiniWindow {
+                size: spotifast::ui::mini::SIZE,
+                geometry: Geometry {
+                    position: Some([300.0, 200.0]),
+                    ..Geometry::default()
+                },
+                on_top: false,
+                taskbar: true,
+                storage_path: std::path::PathBuf::from("cache/winamp.ron"),
+            }),
+            None,
+            Geometry::default(),
+        );
+        assert!(
+            !options.persist_window,
+            "mini geometry must not overwrite main"
+        );
+        assert_eq!(options.viewport.inner_size, Some(spotifast::ui::mini::SIZE));
+        assert_eq!(options.viewport.position, Some(egui::pos2(300.0, 200.0)));
+        assert!(options.persistence_path.is_some());
     }
 
     #[test]
@@ -1353,9 +1346,37 @@ struct Shell {
     /// Where the window was when it last asked its monitor's refresh rate,
     /// and when.
     screen_asked: Option<(Option<egui::Rect>, std::time::Instant)>,
+    /// What the system was last asked to paint behind this window, and
+    /// whether in its dark colours.
+    #[cfg(windows)]
+    backdrop: Option<(spotifast::backdrop::Backdrop, bool)>,
 }
 
 impl Shell {
+    /// Has Windows paint what the chosen design wants behind the window.
+    #[cfg(windows)]
+    fn sync_backdrop(&mut self, frame: &eframe::Frame) {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let app = &*self.app;
+        if app.settings.winamp_window {
+            return;
+        }
+        let wanted = (app.backdrop(), app.palette.dark);
+        if self.backdrop == Some(wanted) {
+            return;
+        }
+        // A window that never had one is left as Windows made it.
+        let first = self.backdrop.replace(wanted).is_none();
+        if first && !wanted.0.see_through() {
+            return;
+        }
+        if let Ok(handle) = frame.window_handle()
+            && let RawWindowHandle::Win32(window) = handle.as_raw()
+        {
+            spotifast::backdrop::apply(window.hwnd.get(), wanted.0, wanted.1);
+        }
+    }
+
     /// Asks the monitor showing the window how often it refreshes, for the
     /// visualizers' frame-rate dial: whenever the window moves, and
     /// otherwise once a second, as a display can change its mode in place
@@ -1388,6 +1409,8 @@ impl Shell {
             self.app.leave_restored_full_screen(ctx);
         }
         self.read_screen_hz(ctx, frame);
+        #[cfg(windows)]
+        self.sync_backdrop(frame);
         let app = &mut *self.app;
         #[cfg(windows)]
         for command in self.thumbbar.drain_commands() {
@@ -1435,7 +1458,7 @@ struct DemoDrag {
 #[cfg(feature = "demo")]
 impl DemoDrag {
     /// Frames to rest before pressing, so the rows under `from` are laid
-    /// out. `SPOTIFAST_DEMO_REST` asks for longer, for a skin still loading.
+    /// out. `SPOTIFAST_DEMO_REST` asks for longer, for art still loading.
     fn rest() -> u32 {
         std::env::var("SPOTIFAST_DEMO_REST")
             .ok()
@@ -1566,10 +1589,10 @@ impl eframe::App for Shell {
         self.stalls = stalls;
     }
 
-    /// The mini player's window is see-through where the skin leaves it
-    /// out; the big window paints itself over eframe's own ground.
+    /// The mini player's window is see-through outside its rounded
+    /// corners; the big window paints itself over eframe's own ground.
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        if self.app.settings.winamp_window {
+        if self.app.settings.winamp_window || self.app.backdrop().see_through() {
             [0.0; 4]
         } else {
             egui::Color32::from_rgba_unmultiplied(12, 12, 12, 180).to_normalized_gamma_f32()

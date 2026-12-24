@@ -527,7 +527,6 @@ fn permute<T>(entries: &mut [T], order: &[usize]) {
 }
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
-    let palette = app.palette;
     let expanded_art = has_expanded_art(app);
     let floating_art = app.settings.sidebar_grid && expanded_art;
     // The traffic lights float over the top-left of the sidebar now, so the
@@ -552,12 +551,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         .default_size(app.settings.sidebar_width)
         .size_range(fit.range.clone())
         .show_separator_line(false)
-        .frame(Frame::new().fill(palette.panel).inner_margin(Margin {
-            left: 12,
-            right: 8,
-            top,
-            bottom: if expanded_art { 0 } else { 8 },
-        }));
+        .frame(super::side_frame(
+            app,
+            true,
+            Margin {
+                left: 12,
+                right: 8,
+                top,
+                bottom: if expanded_art { 0 } else { 8 },
+            },
+        ));
     let response = panel.show(ui, |ui| {
         let art_rect = expanded_art.then(|| expanded_art_rect(ui));
         if let Some(rect) = art_rect.filter(|_| !floating_art) {
@@ -599,7 +602,7 @@ pub fn show_autohide(app: &mut App, ui: &mut egui::Ui) {
         .sidebar_width
         .clamp(super::SIDEBAR_MIN_WIDTH, 600.0)
         .min(room.width());
-    let id = egui::Id::new("sidebar-autohide");
+    let id = egui::Id::unique("sidebar-autohide");
     let was_out = ctx.data(|data| data.get_temp::<bool>(id).unwrap_or(false));
     let pointer = ctx.input(|input| input.pointer.latest_pos());
     let within_height = |p: egui::Pos2| p.y >= room.top() && p.y <= room.bottom();
@@ -1242,12 +1245,18 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
     });
     ui.add_space(6.0);
 
+    // Over a see-through window the panel has no solid colour to fade into.
+    let chip_fade = if app.backdrop().see_through() {
+        egui::Color32::TRANSPARENT
+    } else {
+        palette.panel
+    };
     // One row of chips that scrolls sideways (the wheel scrolls it too)
     // instead of wrapping onto more lines.
     super::widgets::chip_row(
         ui,
-        egui::Id::new("sidebar-shelf-chips"),
-        palette.panel,
+        egui::Id::unique("sidebar-shelf-chips"),
+        chip_fade,
         |ui| {
             ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
             for (value, label) in [
@@ -1266,8 +1275,8 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
     ui.add_space(4.0);
     super::widgets::chip_row(
         ui,
-        egui::Id::new("sidebar-sort-chips"),
-        palette.panel,
+        egui::Id::unique("sidebar-sort-chips"),
+        chip_fade,
         |ui| {
             sort_menu(app, ui, filter, sort);
             if filter == Filter::Playlists {
