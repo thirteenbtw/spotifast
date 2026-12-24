@@ -85,7 +85,7 @@ impl Palette {
         }
     }
 
-    /// Apple Music's colours: neutral greys with its red.
+    /// Apple Music's neutral greys, with the accent of the other designs.
     pub fn apple(dark: bool) -> Self {
         if dark {
             Self {
@@ -98,9 +98,6 @@ impl Palette {
                 text: Color32::WHITE,
                 secondary: Color32::from_rgb(0x9d, 0x9d, 0xa3),
                 dim: Color32::from_rgb(0x78, 0x78, 0x7e),
-                accent: Color32::from_rgb(0xfc, 0x3c, 0x55),
-                accent_hover: Color32::from_rgb(0xff, 0x62, 0x76),
-                on_accent: Color32::WHITE,
                 overlay: Color32::from_rgb(0x1f, 0x1f, 0x22),
                 ..Self::dark()
             }
@@ -115,8 +112,6 @@ impl Palette {
                 text: Color32::from_rgb(0x1d, 0x1d, 0x1f),
                 secondary: Color32::from_rgb(0x5e, 0x5e, 0x64),
                 dim: Color32::from_rgb(0x8e, 0x8e, 0x93),
-                accent: Color32::from_rgb(0xe0, 0x1f, 0x3a),
-                accent_hover: Color32::from_rgb(0xc4, 0x17, 0x30),
                 ..Self::light()
             }
         }
@@ -999,7 +994,14 @@ pub fn wide_pill(
         let gap = 9.0;
         let galley = crate::bidi::layout_line(ui.painter(), label, semibold(15.0), ink);
         let room = (width - 24.0).max(0.0);
-        let total = (size + gap + galley.size().x).min(room);
+        // A word that does not fit leaves the icon alone in the middle; its
+        // name stays in the tooltip and for screen readers.
+        let worded = size + gap + galley.size().x <= room;
+        let total = if worded {
+            size + gap + galley.size().x
+        } else {
+            size
+        };
         let left = rect.center().x - total / 2.0;
         icon.image(ink, size).paint_at(
             ui,
@@ -1008,10 +1010,10 @@ pub fn wide_pill(
                 Vec2::splat(size),
             ),
         );
-        let text = egui::pos2(left + size + gap, rect.center().y - galley.size().y / 2.0);
-        ui.painter()
-            .with_clip_rect(rect.shrink2(Vec2::new(12.0, 0.0)))
-            .galley(text, galley, ink);
+        if worded {
+            let text = egui::pos2(left + size + gap, rect.center().y - galley.size().y / 2.0);
+            ui.painter().galley(text, galley, ink);
+        }
     }
     focus_ring(ui, &response);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)

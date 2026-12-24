@@ -449,9 +449,9 @@ pub(super) fn hero_play(app: &App, ui: &mut egui::Ui, pending: bool, tooltip: &s
 }
 
 /// How wide a pill under a hero is where there is room.
-const PILL_WIDTH: f32 = 156.0;
+const PILL_WIDTH: f32 = 184.0;
 /// Below this the filter goes under the pills rather than beside them.
-const PILL_FILTER_BESIDE: f32 = 620.0;
+const PILL_FILTER_BESIDE: f32 = 680.0;
 /// The filter field's width beside the pills.
 const PILL_FILTER_WIDTH: f32 = 170.0;
 

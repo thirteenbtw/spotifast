@@ -22,6 +22,10 @@ const LIKED_SONGS: &str = "spotify:playlist:37i9dQZF1F5p3rmiWPIYgZ";
 /// Spotify names no order.
 const OWN_PER_PICK: usize = 2;
 
+/// The most of the listener's own songs in a row before the next suggestion
+/// for Spotify's order to stand.
+const OWN_IN_A_ROW: usize = 6;
+
 /// A song as Spotify's lens lists it, in the playlist's own order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LensSong {
@@ -105,7 +109,8 @@ impl SmartMix {
 
     /// Turns the order round so that it starts at `start`, or at any of the
     /// listener's own songs, and keeps at most `most` songs. A `start` the
-    /// mix does not hold plays first.
+    /// mix does not hold plays first. In a long list with few suggestions,
+    /// they move up to come from the start, a few songs apart.
     pub fn start_at(&mut self, start: Option<&str>, most: usize) {
         match start {
             Some(start) => match self.songs.iter().position(|uri| uri == start) {
@@ -122,7 +127,32 @@ impl SmartMix {
                 }
             }
         }
+        self.bring_picks_forward();
         self.songs.truncate(most);
+    }
+
+    /// Spotify spreads its suggestions over the whole of a long list, such
+    /// as Liked Songs, where hours could pass before one plays. Where more
+    /// than `OWN_IN_A_ROW` songs come before the next one, plays one after
+    /// every `OWN_PER_PICK` songs for as long as they last, both in their
+    /// order.
+    fn bring_picks_forward(&mut self) {
+        let mut runs = self.songs.split(|uri| self.picks.contains(uri));
+        // Nothing comes after the last suggestion, however long its run.
+        runs.next_back();
+        if runs.all(|run| run.len() <= OWN_IN_A_ROW) {
+            return;
+        }
+        let mut songs = std::mem::take(&mut self.songs).into_iter();
+        // The song to start with stays first, whichever kind it is.
+        self.songs.extend(songs.next());
+        let (picks, own): (Vec<_>, Vec<_>) = songs.partition(|uri| self.picks.contains(uri));
+        let mut picks = picks.into_iter();
+        for few in own.chunks(OWN_PER_PICK) {
+            self.songs.extend_from_slice(few);
+            self.songs.extend(picks.next());
+        }
+        self.songs.extend(picks);
     }
 
     /// What plays when Smart Shuffle is turned off during `current`, a song
@@ -272,6 +302,23 @@ mod tests {
             assert!(!any.picks.contains(&any.songs[0]));
             assert_eq!(any.songs.len(), 6);
         }
+    }
+
+    #[test]
+    fn few_suggestions_in_a_long_list_come_early() {
+        let mut listed: Vec<LensSong> = (0..12)
+            .map(|index| song(&format!("own{index}"), false, Some(index)))
+            .collect();
+        listed.push(song("p", true, Some(12)));
+        listed.push(song("q", true, Some(13)));
+        let mut mix = SmartMix::new(listed);
+        mix.start_at(Some("own1"), 500);
+        assert_eq!(
+            mix.songs[..8],
+            ["own1", "own2", "own3", "p", "own4", "own5", "q", "own6"]
+        );
+        assert_eq!(mix.songs.len(), 14);
+        assert_eq!(mix.songs[13], "own0");
     }
 
     #[test]
