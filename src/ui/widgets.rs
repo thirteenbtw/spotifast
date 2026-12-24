@@ -3282,7 +3282,7 @@ const SHELF_PAGE_SECONDS: f32 = 0.35;
 fn shelf_cards(ui: &mut Ui, id: &str, add_contents: impl FnOnce(&mut Ui)) {
     ui.add_space(4.0);
     let ctx = ui.ctx().clone();
-    let target_id = egui::Id::new(("shelf-page-target", id));
+    let target_id = egui::Id::unique(("shelf-page-target", id));
     let last_id = target_id.with("last-offset");
     let target = ctx.data(|data| data.get_temp::<f32>(target_id));
     let last = ctx

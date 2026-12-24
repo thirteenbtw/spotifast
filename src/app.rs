@@ -5778,6 +5778,7 @@ impl App {
     /// Whether the plain MilkDrop window should be open: not while MilkDrop is
     /// behind the lyrics. One child draws at a time, and the window comes back
     /// when that ends.
+    #[cfg(feature = "milkdrop")]
     fn plain_milkdrop_wanted(&self) -> bool {
         self.settings.milkdrop_open && !self.milkdrop_behind_lyrics()
     }
@@ -37315,7 +37316,7 @@ mod tests {
         app.song_playlists_uri = item.uri().to_string();
         app.song_playlists.insert(id, Some(true));
         app.playlist_pages.clear();
-        let mut ticks = |app: &mut App, marked: bool| {
+        let ticks = |app: &mut App, marked: bool| {
             let mut shapes = 0;
             for _ in 0..3 {
                 let held = marked.then(|| {

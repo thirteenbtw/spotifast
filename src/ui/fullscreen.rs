@@ -28,7 +28,7 @@ const IDLE_SECONDS: f64 = 2.5;
 /// Whether the pointer and the keyboard have been still long enough for the
 /// full screen view to hide its controls and the cursor.
 pub(super) fn idle(ctx: &egui::Context) -> bool {
-    let id = egui::Id::new("fullscreen-last-activity");
+    let id = egui::Id::unique("fullscreen-last-activity");
     let now = ctx.input(|input| input.time);
     let active = ctx.input(|input| {
         input.pointer.delta() != Vec2::ZERO
@@ -63,7 +63,7 @@ pub(super) fn lyrics_hidden(ctx: &egui::Context) -> bool {
 }
 
 fn lyrics_hidden_id() -> egui::Id {
-    egui::Id::new("fullscreen-lyrics-hidden")
+    egui::Id::unique("fullscreen-lyrics-hidden")
 }
 
 fn toggle_lyrics(ctx: &egui::Context) {
@@ -77,7 +77,7 @@ fn toggle_lyrics(ctx: &egui::Context) {
 pub(super) const TRANSITION_SECONDS: f32 = 0.5;
 
 fn transition_id() -> egui::Id {
-    egui::Id::new("fullscreen-transition")
+    egui::Id::unique("fullscreen-transition")
 }
 
 /// Moves the transition towards `inside` (full screen showing or not) and
@@ -121,14 +121,14 @@ pub(crate) fn note_player_cover(ctx: &egui::Context, cover: Rect) {
         screen.bottom() - cover.bottom(),
         cover.width(),
     ];
-    ctx.data_mut(|data| data.insert_temp(egui::Id::new("player-bar-cover"), offset));
+    ctx.data_mut(|data| data.insert_temp(egui::Id::unique("player-bar-cover"), offset));
 }
 
 /// The player bar's cover in the window as it is now.
 fn player_cover(ctx: &egui::Context) -> Rect {
     let screen = ctx.content_rect();
     let [left, bottom, side] = ctx
-        .data(|data| data.get_temp::<[f32; 3]>(egui::Id::new("player-bar-cover")))
+        .data(|data| data.get_temp::<[f32; 3]>(egui::Id::unique("player-bar-cover")))
         .unwrap_or([20.0, 16.0, 56.0]);
     Rect::from_min_size(
         pos2(screen.left() + left, screen.bottom() - bottom - side),
@@ -142,7 +142,7 @@ fn lerp_rect(from: Rect, to: Rect, t: f32) -> Rect {
 
 /// The view's last cover place, for the way back.
 fn note_cover(ctx: &egui::Context, cover: Rect) {
-    ctx.data_mut(|data| data.insert_temp(egui::Id::new("fullscreen-cover-place"), cover));
+    ctx.data_mut(|data| data.insert_temp(egui::Id::unique("fullscreen-cover-place"), cover));
 }
 
 /// On the way out, over the ordinary window: the view's backdrop fading as
@@ -153,11 +153,11 @@ pub(super) fn leaving(app: &mut App, ctx: &egui::Context, arrived: f32) {
         return;
     };
     let from = ctx
-        .data(|data| data.get_temp::<Rect>(egui::Id::new("fullscreen-cover-place")))
+        .data(|data| data.get_temp::<Rect>(egui::Id::unique("fullscreen-cover-place")))
         .unwrap_or_else(|| {
             Rect::from_center_size(screen.center(), Vec2::splat(screen.height() * 0.5))
         });
-    egui::Area::new(egui::Id::new("fullscreen-leaving"))
+    egui::Area::new(egui::Id::unique("fullscreen-leaving"))
         .order(egui::Order::Foreground)
         .fixed_pos(screen.min)
         .interactable(false)
@@ -294,7 +294,7 @@ fn glyph_button(
 /// the transport along the bottom.
 fn cover_controls(app: &mut App, ui: &mut egui::Ui, cover: Rect, now: &crate::app::NowPlaying) {
     let ctx = ui.ctx().clone();
-    let id = egui::Id::new("fullscreen-cover-controls");
+    let id = egui::Id::unique("fullscreen-cover-controls");
     // By position: a button's tooltip over the cover must not hide them.
     let hovered = ctx
         .pointer_hover_pos()
@@ -539,7 +539,7 @@ fn progress(app: &mut App, ui: &mut egui::Ui, cover: Rect, y: f32, now: &crate::
         None if duration > 0 => (now.position_ms as f32 / duration as f32).clamp(0.0, 1.0),
         None => 0.0,
     };
-    let (dragging, released) = thin_bar(ui, egui::Id::new("fullscreen-seek"), bar, fraction);
+    let (dragging, released) = thin_bar(ui, egui::Id::unique("fullscreen-seek"), bar, fraction);
     if let Some(value) = dragging {
         app.seek_preview = Some(value);
     }
@@ -585,7 +585,7 @@ fn volume(app: &mut App, ui: &mut egui::Ui, cover: Rect, y: f32, now: &crate::ap
         Some(fraction) => fraction,
         None => f32::from(now.volume_percent) / 100.0,
     };
-    let (dragging, released) = thin_bar(ui, egui::Id::new("fullscreen-volume"), bar, shown);
+    let (dragging, released) = thin_bar(ui, egui::Id::unique("fullscreen-volume"), bar, shown);
     if let Some(value) = dragging {
         app.volume_preview = Some(value);
         app.actions
@@ -606,7 +606,7 @@ fn volume(app: &mut App, ui: &mut egui::Ui, cover: Rect, y: f32, now: &crate::ap
     let muted = level <= 0.0;
     if glyph_button(
         ui,
-        egui::Id::new("fullscreen-mute"),
+        egui::Id::unique("fullscreen-mute"),
         icon,
         pos2(bar.left() - 20.0, y),
         16.0,
@@ -626,7 +626,7 @@ fn volume(app: &mut App, ui: &mut egui::Ui, cover: Rect, y: f32, now: &crate::ap
 pub(super) fn corner(app: &mut App, ui: &mut egui::Ui, rect: Rect, idle: bool) {
     let ctx = ui.ctx().clone();
     let fade = ctx.animate_bool_with_time(
-        egui::Id::new("fullscreen-corner"),
+        egui::Id::unique("fullscreen-corner"),
         !idle,
         crate::motion::seconds(&ctx, FADE_SECONDS),
     );
@@ -689,7 +689,7 @@ pub(super) fn corner(app: &mut App, ui: &mut egui::Ui, rect: Rect, idle: bool) {
         } else {
             Color32::WHITE
         };
-        let id = egui::Id::new("fullscreen-corner").with(button as u8);
+        let id = egui::Id::unique("fullscreen-corner").with(button as u8);
         if glyph_button(ui, id, icon, at, size, color, fade, &tooltip).clicked() {
             match button {
                 Button::Lyrics => toggle_lyrics(&ctx),

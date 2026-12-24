@@ -1392,7 +1392,7 @@ fn show_column(app: &mut App, ui: &mut egui::Ui) {
                             ui,
                             app.locale,
                             egui::TextEdit::singleline(&mut key)
-                                .id(egui::Id::new("spicy-lyrics-key"))
+                                .id(egui::Id::unique("spicy-lyrics-key"))
                                 .password(true)
                                 .hint_text(egui::RichText::new("sl_sk_…").color(palette.dim))
                                 .font(theme::regular(13.0))
@@ -1440,7 +1440,7 @@ fn show_column(app: &mut App, ui: &mut egui::Ui) {
                             ui,
                             app.locale,
                             egui::TextEdit::singleline(&mut name)
-                                .id(egui::Id::new("statsfm-user"))
+                                .id(egui::Id::unique("statsfm-user"))
                                 .hint_text(egui::RichText::new("stats.fm/…").color(palette.dim))
                                 .font(theme::regular(13.0))
                                 .frame(egui::Frame::NONE)
@@ -1503,7 +1503,7 @@ fn show_column(app: &mut App, ui: &mut egui::Ui) {
                             ui,
                             locale,
                             egui::TextEdit::singleline(&mut text)
-                                .id(egui::Id::new(id))
+                                .id(egui::Id::unique(id))
                                 .password(password)
                                 .hint_text(egui::RichText::new(hint).color(palette.dim))
                                 .font(theme::regular(13.0))
