@@ -39,6 +39,11 @@ const LIGHT_STRENGTH: f32 = 1.5;
 /// The gap between spectrum bars.
 const SPECTRUM_GAP: f32 = 2.0;
 
+/// The room between the window's edge and a floating bar's controls, and the
+/// roundness of its corners.
+const FLOAT_PADDING: i8 = 28;
+const FLOAT_CORNER: u8 = 20;
+
 /// Forget this bar's animation session while the sign-in screen is shown.
 pub(crate) fn end_tint_session(ctx: &egui::Context) {
     ctx.data_mut(|data| data.remove::<u64>(egui::Id::unique(TINT_SESSION_ID)));
@@ -46,21 +51,53 @@ pub(crate) fn end_tint_session(ctx: &egui::Context) {
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
-    let fill = eased_fill(ui.ctx(), palette.panel, app.now_playing_tint());
+    let fill = app.ground(eased_fill(ui.ctx(), palette.panel, app.now_playing_tint()));
+    let floating = app.floating_panels();
     egui::Panel::bottom("player-bar")
         .exact_size(theme::PLAYER_BAR_HEIGHT)
         .resizable(false)
         .show_separator_line(false)
         .frame(
             Frame::new()
-                .fill(fill)
-                .inner_margin(Margin::symmetric(16, 0)),
+                .fill(if floating { Color32::TRANSPARENT } else { fill })
+                .inner_margin(Margin::symmetric(
+                    if floating { FLOAT_PADDING } else { 16 },
+                    0,
+                )),
         )
         .show(ui, |ui| {
             let rect = ui.max_rect();
             let now = app.now_playing();
             // The whole bar, margins included, behind everything else.
-            let behind = rect.expand2(vec2(16.0, 0.0));
+            let behind = if floating {
+                rect.expand2(vec2(f32::from(FLOAT_PADDING - super::FLOAT_GAP), -6.0))
+            } else {
+                rect.expand2(vec2(16.0, 0.0))
+            };
+            if floating {
+                let corner = egui::CornerRadius::same(FLOAT_CORNER);
+                let shadow = egui::epaint::Shadow {
+                    offset: [0, 4],
+                    blur: 18,
+                    spread: 0,
+                    color: palette.shadow.gamma_multiply(0.5),
+                };
+                ui.painter().add(shadow.as_shape(behind, corner));
+                ui.painter().rect(
+                    behind,
+                    corner,
+                    fill,
+                    egui::Stroke::new(1.0, palette.text.gamma_multiply(0.08)),
+                    egui::StrokeKind::Inside,
+                );
+            }
+            if calm_waves(app, ui, behind, now.as_ref()) {
+                // Slow waves need no more frames than this.
+                let rate = app
+                    .visualiser_fps()
+                    .map(|rate| if rate == 0 { 30 } else { rate.min(30) });
+                theme::visualiser_frame(ui.ctx(), rate);
+            }
             if visualizer(app, ui, behind, now.as_ref()) {
                 theme::visualiser_frame(ui.ctx(), app.visualiser_fps());
             }
@@ -79,11 +116,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             if empty.as_ref().is_some_and(egui::Response::clicked) {
                 app.actions.push(Action::CyclePlayerBarVis);
             }
-            ui.painter().hline(
-                rect.x_range(),
-                rect.top() + 0.5,
-                egui::Stroke::new(1.0, palette.outline),
-            );
+            if !floating {
+                ui.painter().hline(
+                    rect.x_range(),
+                    rect.top() + 0.5,
+                    egui::Stroke::new(1.0, palette.outline),
+                );
+            }
             let width = rect.width();
             let side = (width * 0.3).clamp(200.0, 420.0);
             let cy = rect.center().y;
@@ -124,6 +163,130 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 ));
             }
         });
+}
+
+/// Where the calm waves are: how loud the bass, the middle and the treble have
+/// lately been, how far the waves have rolled, and how far they have faded in.
+#[derive(Clone, Copy, Default)]
+struct Calm {
+    energy: [f32; 3],
+    phase: f32,
+    presence: f32,
+    last: f64,
+}
+
+impl Calm {
+    /// Moves towards `target` over `elapsed` seconds. The waves swell within
+    /// half a second and settle over more than one, so no beat makes them
+    /// jump.
+    fn step(&mut self, target: [f32; 3], sounding: bool, elapsed: f32) {
+        let ease = |from: f32, to: f32, seconds: f32| {
+            from + (to - from) * (1.0 - (-elapsed / seconds).exp())
+        };
+        for (energy, target) in self.energy.iter_mut().zip(target) {
+            let seconds = if target > *energy { 0.5 } else { 1.4 };
+            *energy = ease(*energy, target, seconds);
+        }
+        self.presence = ease(self.presence, if sounding { 1.0 } else { 0.0 }, 0.8);
+        if !sounding && self.presence < 0.01 {
+            self.presence = 0.0;
+        }
+        self.phase += elapsed * (0.5 + 0.5 * self.energy[0]);
+    }
+}
+
+/// Three slow waves behind the player bar that swell with the bass, the
+/// middle and the treble of the song playing on this computer, in the cover's
+/// colours. They fade in and out with the music. Returns whether they are
+/// still moving. Nothing moves where the system asks for less motion.
+fn calm_waves(app: &mut App, ui: &egui::Ui, rect: Rect, now: Option<&NowPlaying>) -> bool {
+    use crate::vis;
+    let id = egui::Id::unique("player-bar-calm-waves");
+    if !app.settings.calm_visualizer
+        || !app.visualizers_available()
+        || app.visualiser_fps().is_none()
+        || crate::motion::reduced(ui.ctx())
+    {
+        ui.data_mut(|data| data.remove::<Calm>(id));
+        return false;
+    }
+    let sounding = app.visualizer_sounding(now);
+    let time = ui.input(|input| input.time);
+    let mut calm = ui.data(|data| data.get_temp::<Calm>(id)).unwrap_or(Calm {
+        last: time,
+        ..Default::default()
+    });
+    if !sounding && calm.presence == 0.0 {
+        return false;
+    }
+    let mut target = [0.0; 3];
+    if sounding {
+        let samples = app
+            .winamp
+            .tap
+            .window(vis::WIDE_SAMPLES, app.visualizer_lag());
+        let levels = app
+            .player_bar_analyser
+            .step(&samples, std::time::Instant::now());
+        for (index, target) in target.iter_mut().enumerate() {
+            let third = levels.len() / 3;
+            *target = levels[index * third..(index + 1) * third]
+                .iter()
+                .sum::<f32>()
+                / third as f32;
+        }
+    }
+    calm.step(target, sounding, (time - calm.last).clamp(0.0, 0.1) as f32);
+    calm.last = time;
+    ui.data_mut(|data| data.insert_temp(id, calm));
+
+    let dark = ui.visuals().dark_mode;
+    let colours = vis_colours(app.now_playing_palette(), app.palette.accent, dark);
+    let strength = if dark { 1.0 } else { LIGHT_STRENGTH };
+    let painter = ui.painter().with_clip_rect(rect);
+    for (index, energy) in calm.energy.into_iter().enumerate() {
+        painter.add(calm_wave(rect, index, energy, &calm, &colours, strength));
+    }
+    calm.presence > 0.0
+}
+
+/// One wave: a band from the foot of `rect` up to a slow curve, brightest
+/// along the curve and gone at both ends.
+fn calm_wave(
+    rect: Rect,
+    index: usize,
+    energy: f32,
+    calm: &Calm,
+    colours: &[Color32],
+    strength: f32,
+) -> egui::Mesh {
+    const POINTS: usize = 64;
+    /// Each wave's humps across the bar, its speed and direction, and where
+    /// it starts.
+    const SHAPES: [(f32, f32, f32); 3] = [(1.3, 0.55, 0.0), (2.1, -0.8, 2.1), (3.1, 1.1, 4.2)];
+    let (humps, speed, start) = SHAPES[index % SHAPES.len()];
+    let height = rect.height() * (0.34 + 0.6 * energy.sqrt()) * calm.presence;
+    let mut mesh = egui::Mesh::default();
+    for point in 0..=POINTS {
+        let at = point as f32 / POINTS as f32;
+        let turn = at * humps * std::f32::consts::TAU + calm.phase * speed + start;
+        let swell = 0.55 + 0.3 * turn.sin() + 0.15 * (turn * 0.5 + 1.0).sin();
+        let ends = (at * std::f32::consts::PI).sin().max(0.0).sqrt();
+        let x = rect.left() + rect.width() * at;
+        let colour = swept(colours, (at + index as f32 / 3.0).fract());
+        let alpha = strength * calm.presence * ends;
+        mesh.colored_vertex(
+            pos2(x, rect.bottom() - height * swell),
+            colour.gamma_multiply(0.24 * alpha),
+        );
+        mesh.colored_vertex(pos2(x, rect.bottom()), colour.gamma_multiply(0.03 * alpha));
+        if point > 0 {
+            let base = 2 * point as u32;
+            mesh.add_triangle(base - 2, base - 1, base);
+            mesh.add_triangle(base - 1, base + 1, base);
+        }
+    }
+    mesh
 }
 
 /// Draws the chosen spectrum or waveform of the song playing on this

@@ -5002,3 +5002,67 @@ msgstr "Как импортировать"
 #: src/ui/widgets.rs
 msgid "Already in this playlist"
 msgstr "Уже в этом плейлисте"
+
+#: src/ui/settings.rs
+msgid "A small window with the cover, the words and the controls. Press Ctrl+M to return."
+msgstr "Маленькое окно с обложкой, строкой текста и кнопками. Ctrl+M возвращает обратно."
+
+#: src/ui/settings.rs
+msgid "A small window with the cover, the words and the controls. Press Cmd+Shift+M to return."
+msgstr "Маленькое окно с обложкой, строкой текста и кнопками. Cmd+Shift+M возвращает обратно."
+
+#: src/ui/mini.rs
+msgid "Volume {volume}%. Scroll to change it, click to mute"
+msgstr "Громкость {volume}%. Колесо меняет её, щелчок выключает звук"
+
+#: src/ui/settings.rs
+msgid "Design"
+msgstr "Дизайн"
+
+#: src/ui/settings.rs
+msgid "Standard"
+msgstr "Обычный"
+
+#: src/ui/settings.rs
+msgid "Mica takes its tint from your wallpaper and needs Windows 11. Apple Music has floating panels and a red accent; a theme you chose keeps its own colours."
+msgstr "Mica берёт оттенок с обоев, нужна Windows 11. Apple Music: парящие панели и красный акцент; у выбранной вами темы цвета остаются свои."
+
+#: src/ui/settings.rs
+msgid "Apple Music has floating panels and a red accent; a theme you chose keeps its own colours."
+msgstr "Apple Music: парящие панели и красный акцент; у выбранной вами темы цвета остаются свои."
+
+#: src/ui/settings.rs
+msgid "See-through window"
+msgstr "Полупрозрачное окно"
+
+#: src/ui/settings.rs
+msgid "Let the desktop show through the window, blurred on Windows 11."
+msgstr "Сквозь окно виден рабочий стол, в Windows 11 с размытием."
+
+#: src/ui/settings.rs
+msgid "Let the desktop show through the window."
+msgstr "Сквозь окно виден рабочий стол."
+
+#: src/ui/settings.rs
+msgid "Transparency"
+msgstr "Прозрачность"
+
+#: src/ui/settings.rs
+msgid "How much of the desktop shows, in percent."
+msgstr "Насколько виден рабочий стол, в процентах."
+
+#: src/ui/settings.rs
+msgid "Calm visualizer"
+msgstr "Спокойный визуализатор"
+
+#: src/ui/settings.rs
+msgid "Slow waves behind the player bar that swell with the song while it plays on this computer."
+msgstr "Медленные волны за панелью плеера, которые движутся вместе с музыкой, когда она играет на этом компьютере."
+
+#: src/ui/settings.rs
+msgid "A projectM visualiser for local playback. Open it here, from the top bar, or with Ctrl+Shift+K. Press ? or F1 for its shortcuts."
+msgstr "Визуализатор projectM для музыки на этом компьютере. Откройте его здесь, с верхней панели или через Ctrl+Shift+K. Список клавиш: ? или F1."
+
+#: src/ui/settings.rs
+msgid "A projectM visualiser for local playback. Open it here, from the top bar, or with Cmd+Shift+K. Press ? or F1 for its shortcuts."
+msgstr "Визуализатор projectM для музыки на этом компьютере. Откройте его здесь, с верхней панели или через Cmd+Shift+K. Список клавиш: ? или F1."

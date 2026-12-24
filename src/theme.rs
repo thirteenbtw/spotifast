@@ -85,6 +85,43 @@ impl Palette {
         }
     }
 
+    /// Apple Music's colours: neutral greys with its red.
+    pub fn apple(dark: bool) -> Self {
+        if dark {
+            Self {
+                window: Color32::from_rgb(0x1c, 0x1c, 0x1e),
+                panel: Color32::from_rgb(0x28, 0x28, 0x2b),
+                surface: Color32::from_rgb(0x30, 0x30, 0x33),
+                surface_hover: Color32::from_rgb(0x3a, 0x3a, 0x3d),
+                surface_active: Color32::from_rgb(0x46, 0x46, 0x4a),
+                outline: Color32::from_rgb(0x3a, 0x3a, 0x3d),
+                text: Color32::from_rgb(0xf5, 0xf5, 0xf7),
+                secondary: Color32::from_rgb(0xae, 0xae, 0xb4),
+                dim: Color32::from_rgb(0x7c, 0x7c, 0x82),
+                accent: Color32::from_rgb(0xfa, 0x58, 0x6a),
+                accent_hover: Color32::from_rgb(0xff, 0x75, 0x84),
+                on_accent: Color32::WHITE,
+                overlay: Color32::from_rgb(0x2f, 0x2f, 0x32),
+                ..Self::dark()
+            }
+        } else {
+            Self {
+                window: Color32::WHITE,
+                panel: Color32::from_rgb(0xf5, 0xf5, 0xf7),
+                surface: Color32::from_rgb(0xec, 0xec, 0xef),
+                surface_hover: Color32::from_rgb(0xe2, 0xe2, 0xe6),
+                surface_active: Color32::from_rgb(0xd6, 0xd6, 0xdb),
+                outline: Color32::from_rgb(0xdd, 0xdd, 0xe1),
+                text: Color32::from_rgb(0x1d, 0x1d, 0x1f),
+                secondary: Color32::from_rgb(0x5e, 0x5e, 0x64),
+                dim: Color32::from_rgb(0x8e, 0x8e, 0x93),
+                accent: Color32::from_rgb(0xe0, 0x1f, 0x3a),
+                accent_hover: Color32::from_rgb(0xc4, 0x17, 0x30),
+                ..Self::light()
+            }
+        }
+    }
+
     /// The hover fill of a disc filled with `text`, such as the play button.
     /// On a dark palette it is `text` a quarter brighter in linear light,
     /// capped at full brightness: the built-in dark text becomes white, and a

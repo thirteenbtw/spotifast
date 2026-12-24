@@ -25,9 +25,6 @@ clap = { version = "4.5", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 log = "0.4"
-# Watches the skins folder, so a rewritten skin is read again. Already in the
-# tree through fastframe-theme, which watches the themes folder the same way.
-notify = "9"
 # One protected-store API, with only each target's native provider below.
 # Durable Spotify grants must not be copied into ordinary state JSON.
 keyring-core = "1"
@@ -115,29 +112,21 @@ directories = "6"
 fastframe-now-playing = { git = "https://github.com/crmne/fastframe", rev = "efeb8a9e03af6c82b6d2220e87515e6b378279dd" }
 # The desktop entry name a Flatpak exports, which the window's app id matches.
 fastframe-desktop = { git = "https://github.com/crmne/fastframe", rev = "efeb8a9e03af6c82b6d2220e87515e6b378279dd" }
-# Reading installed fonts for MilkDrop's overlays, the Winamp playlist's
-# pixel text, and the playlist face. skrifa is the parser epaint already
-# rasterizes with, and the version has to track epaint's or the binary
-# compiles two copies of it; memmap2 keeps the search for the playlist face
-# to the few pages of each font that name it. fastframe-fonts uses both.
+# Reading installed fonts for MilkDrop's overlays. skrifa is the parser epaint
+# already rasterizes with, and the version has to track epaint's or the binary
+# compiles two copies of it; memmap2 shares MilkDrop's frames and sound with
+# its process. fastframe-fonts uses both.
 skrifa = "0.44"
 memmap2 = "0.9"
-# Shaping for that pixel text (src/ui/winamp/pixel_text.rs): joining Arabic
-# letters and forming their ligatures before the line is rasterized. It is
-# the shaper epaint draws with, at the version epaint is built against, so
-# the playlist joins letters the way every other view does. Already compiled
-# for epaint and fastframe-emoji, so it adds no code to the build.
-harfrust = "0.12"
-# bmp is for Winamp skins, whose bitmaps are BMP files; gif is for Windows
-# Media Player skins, which are often drawn as GIFs. webp is for cover
+# bmp and gif are for covers in local files. webp is for cover
 # URLs: Spotify's CDN sometimes serves the same cover as WebP, and without
 # this every size of it fails to decode and the placeholder is drawn.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "bmp", "webp", "gif"] }
-# Inflating the zip a Winamp skin comes as (src/skin/zip.rs). Already
+# Inflating the zip a MilkDrop preset pack comes as (src/zip_archive.rs). Already
 # compiled for reqwest's gzip support, so this adds no code to the build.
 flate2 = "1"
-# Filling glyph outlines with no anti-aliasing for the Winamp playlist's
-# text (src/ui/winamp/pixel_text.rs). Already compiled for the SVG icons
+# Drawing the taskbar buttons and MilkDrop's overlay text
+# (src/thumbbar.rs, src/milkdrop/overlay.rs). Already compiled for the SVG icons
 # through egui_extras and resvg, so this adds no code to the build.
 tiny-skia = "0.11"
 # MilkDrop, as libprojectM reimplements it, for the MilkDrop window
@@ -264,7 +253,7 @@ windows-native-keyring-store = { version = "1.1", default-features = false }
 # Message loops, the taskbar thumbnail buttons and window styles, and DPAPI
 # for the sealed copies of the grants (src/credentials.rs). The job object
 # ends the Soloist child with Spotifast however it exits (src/soloist/owned.rs).
-windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Security_Cryptography", "Win32_System_Com", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Accessibility", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Security_Cryptography", "Win32_System_Com", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Accessibility", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Routes only the owned Soloist player through EQ and visualizers. Already
@@ -346,7 +335,7 @@ opt-level = 0
 # right-to-left runs wrap in reading order with the caret, arrows and
 # selection kept right, winit's Ime::DeleteSurrounding reaches egui, there is
 # no Windows drop shadow around transparent undecorated windows such as the
-# skins (emilk/egui#8834), Windows frames are paced with DwmFlush instead of
+# mini player (emilk/egui#8834), Windows frames are paced with DwmFlush instead of
 # a vsync swap, so NVIDIA cannot show a frame of only the clear colour
 # (emilk/egui#8900, #656), a Wayland connection the compositor closed is
 # reported as an error instead of a glutin panic (emilk/egui#8969, #1067),

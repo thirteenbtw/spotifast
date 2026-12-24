@@ -150,15 +150,14 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             }
             key(Modifiers::NONE, Key::L, Action::ToggleLyricsPanel);
             key(Modifiers::NONE, Key::Slash, Action::FocusSearch);
-            key(
-                Modifiers::NONE,
-                Key::F,
-                if app.milkdrop_framed() {
-                    Action::MilkdropFullscreen
-                } else {
-                    Action::SetLyricsFullscreen(app.lyrics_fullscreen.is_none())
-                },
-            );
+            // Full screen lyrics belong to the big window.
+            if !app.settings.winamp_window {
+                key(
+                    Modifiers::NONE,
+                    Key::F,
+                    Action::SetLyricsFullscreen(app.lyrics_fullscreen.is_none()),
+                );
+            }
             #[cfg(feature = "milkdrop")]
             if app.lyrics_fullscreen.is_some() {
                 key(Modifiers::NONE, Key::V, Action::ToggleLyricsMilkdrop);

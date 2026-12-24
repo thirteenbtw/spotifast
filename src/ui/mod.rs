@@ -14,6 +14,7 @@ pub mod library;
 mod line;
 pub mod login;
 mod lyrics;
+pub mod mini;
 pub mod new_releases;
 pub mod player_bar;
 mod prerelease;
@@ -23,13 +24,11 @@ pub mod search;
 pub mod settings;
 pub mod show;
 pub mod sidebar;
-pub mod skin_cards;
 mod soloist;
 mod stats;
 pub mod topbar;
 mod update;
 pub mod widgets;
-pub mod winamp;
 
 use egui::{Align2, Color32, Context, CornerRadius, Frame, Id, Margin, Rect, Stroke, vec2};
 
@@ -43,9 +42,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     let ctx = &ctx;
     keys::handle(app, ctx);
-    for path in winamp::dropped_skins(ctx) {
-        app.actions.push(Action::InstallSkin(path));
-    }
     let signed_in = app.is_connected() && app.user.is_some();
     let connecting = matches!(app.auth, AuthStatus::Connecting | AuthStatus::Starting)
         || (app.is_connected() && app.user.is_none());
@@ -81,6 +77,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         dialogs::show(app, ctx);
         toasts(app, ctx, theme::PLAYER_BAR_HEIGHT + 16.0);
         return;
+    }
+    if app.floating_panels() {
+        // One ground under everything, which the panels float over.
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0.0, app.ground(app.palette.window));
     }
     if titlebar_spans_window(cfg!(target_os = "macos"), fastframe_titlebar::enabled()) {
         fastframe_titlebar::drag(
@@ -283,6 +284,29 @@ where
     }
 }
 
+/// The space round a floating panel and the roundness of its corners.
+pub(crate) const FLOAT_GAP: i8 = 8;
+pub(crate) const FLOAT_RADIUS: u8 = 14;
+
+/// The frame of a panel at the window's left or right edge: flush with it, or
+/// floating inside it.
+pub(crate) fn side_frame(app: &App, left: bool, inner: Margin) -> Frame {
+    let frame = Frame::new()
+        .fill(app.ground(app.palette.panel))
+        .inner_margin(inner);
+    if !app.floating_panels() {
+        return frame;
+    }
+    frame
+        .corner_radius(CornerRadius::same(FLOAT_RADIUS))
+        .outer_margin(Margin {
+            left: if left { FLOAT_GAP } else { 0 },
+            right: if left { 0 } else { FLOAT_GAP },
+            top: FLOAT_GAP,
+            bottom: 0,
+        })
+}
+
 fn page_tint(app: &mut App) -> Option<Color32> {
     let page = app.page().clone();
     let image = match &page {
@@ -336,7 +360,11 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let tint = page_tint(app);
     egui::CentralPanel::default()
-        .frame(Frame::new().fill(palette.window))
+        .frame(if app.floating_panels() {
+            Frame::new()
+        } else {
+            Frame::new().fill(app.ground(palette.window))
+        })
         .show(ui, |ui| {
             let rect = ui.max_rect();
             let page = app.page().clone();
@@ -357,6 +385,14 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
             // Countdown pages own their hero gradient. The generic artwork wash
             // otherwise leaves an unrelated color band behind the search bar.
             if !countdown && let Some((top, bottom)) = header_wash(&palette, overview, tint) {
+                // Over a see-through ground the wash fades into nothing
+                // rather than into the window's solid colour.
+                let bottom = if app.backdrop().see_through() {
+                    Color32::TRANSPARENT
+                } else {
+                    bottom
+                };
+                let top = app.ground(top);
                 widgets::paint_vertical_gradient(ui, header_rect(rect, scrolled), top, bottom);
             }
             ui.spacing_mut().item_spacing = vec2(8.0, 6.0);

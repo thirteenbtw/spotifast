@@ -527,7 +527,6 @@ fn permute<T>(entries: &mut [T], order: &[usize]) {
 }
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
-    let palette = app.palette;
     let expanded_art = has_expanded_art(app);
     let floating_art = app.settings.sidebar_grid && expanded_art;
     // The traffic lights float over the top-left of the sidebar now, so the
@@ -552,12 +551,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         .default_size(app.settings.sidebar_width)
         .size_range(fit.range.clone())
         .show_separator_line(false)
-        .frame(Frame::new().fill(palette.panel).inner_margin(Margin {
-            left: 12,
-            right: 8,
-            top,
-            bottom: if expanded_art { 0 } else { 8 },
-        }));
+        .frame(super::side_frame(
+            app,
+            true,
+            Margin {
+                left: 12,
+                right: 8,
+                top,
+                bottom: if expanded_art { 0 } else { 8 },
+            },
+        ));
     let response = panel.show(ui, |ui| {
         let art_rect = expanded_art.then(|| expanded_art_rect(ui));
         if let Some(rect) = art_rect.filter(|_| !floating_art) {
@@ -1242,48 +1245,44 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
     });
     ui.add_space(6.0);
 
+    // Over a see-through window the panel has no solid colour to fade into.
+    let chip_fade = if app.backdrop().see_through() {
+        egui::Color32::TRANSPARENT
+    } else {
+        palette.panel
+    };
     // One row of chips that scrolls sideways (the wheel scrolls it too)
     // instead of wrapping onto more lines.
-    super::widgets::chip_row(
-        ui,
-        egui::Id::new("sidebar-shelf-chips"),
-        palette.panel,
-        |ui| {
-            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-            for (value, label) in [
-                (Filter::Playlists, gettext(locale, "Playlists")),
-                (Filter::Albums, gettext(locale, "Albums")),
-                (Filter::Artists, gettext(locale, "Artists")),
-                (Filter::Podcasts, gettext(locale, "Podcasts")),
-            ] {
-                if theme::soft_button(ui, &palette, None, &label, filter == value).clicked() {
-                    filter = value;
-                }
+    super::widgets::chip_row(ui, egui::Id::new("sidebar-shelf-chips"), chip_fade, |ui| {
+        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+        for (value, label) in [
+            (Filter::Playlists, gettext(locale, "Playlists")),
+            (Filter::Albums, gettext(locale, "Albums")),
+            (Filter::Artists, gettext(locale, "Artists")),
+            (Filter::Podcasts, gettext(locale, "Podcasts")),
+        ] {
+            if theme::soft_button(ui, &palette, None, &label, filter == value).clicked() {
+                filter = value;
             }
-        },
-    );
+        }
+    });
     let sort = selected_sort(app, filter);
     ui.add_space(4.0);
-    super::widgets::chip_row(
-        ui,
-        egui::Id::new("sidebar-sort-chips"),
-        palette.panel,
-        |ui| {
-            sort_menu(app, ui, filter, sort);
-            if filter == Filter::Playlists {
-                // Translators: Library filter for playlists created by the signed-in user.
-                let label = gettext(locale, "By You");
-                let by_you = app.settings.library_by_you;
-                let response = theme::soft_button(ui, &palette, None, &label, by_you);
-                response.widget_info(|| {
-                    egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), by_you, &*label)
-                });
-                if response.clicked() {
-                    app.actions.push(Action::SetLibraryByYou(!by_you));
-                }
+    super::widgets::chip_row(ui, egui::Id::new("sidebar-sort-chips"), chip_fade, |ui| {
+        sort_menu(app, ui, filter, sort);
+        if filter == Filter::Playlists {
+            // Translators: Library filter for playlists created by the signed-in user.
+            let label = gettext(locale, "By You");
+            let by_you = app.settings.library_by_you;
+            let response = theme::soft_button(ui, &palette, None, &label, by_you);
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), by_you, &*label)
+            });
+            if response.clicked() {
+                app.actions.push(Action::SetLibraryByYou(!by_you));
             }
-        },
-    );
+        }
+    });
     ui.data_mut(|data| {
         data.insert_temp(filter_id, filter);
         data.insert_temp(show_search_id, show_search);

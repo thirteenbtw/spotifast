@@ -1,6 +1,6 @@
 //! The Settings page.
 
-use egui::{Align, CornerRadius, Frame, Layout, Margin, Stroke, Vec2, vec2};
+use egui::{Align, CornerRadius, Frame, Layout, Margin, Stroke, Vec2};
 
 use crate::api::models::pick_image;
 use crate::app::App;
@@ -8,16 +8,12 @@ use crate::i18n::{gettext, ngettext, pgettext};
 use crate::model::{Action, Dialog};
 use crate::settings::{LanguageChoice, ProxyMode, ThemeChoice};
 use crate::theme::{self, Icon, Palette};
-use crate::winamp::SkinKind;
 
 use super::widgets;
 
 const PLAYBACK_DIRTY_ID: &str = "playback-settings-dirty";
 pub(crate) const PERSONAL_APP_FOCUS_ID: &str = "focus-personal-app-setup";
 const SETTINGS_FILTER_ID: &str = "settings-filter";
-
-use super::skin_cards::{self, Card};
-use crate::skin_previews::BUILT_IN;
 
 /// Whether a settings row matches the filter query (case-insensitive).
 /// An empty query matches everything, so the page reads exactly as
@@ -324,38 +320,6 @@ fn frame_rate_dial(
     } else {
         None
     }
-}
-
-/// A line of explanation under a skin part's title, wrapped to the width
-/// like a setting row's description.
-fn skin_note(ui: &mut egui::Ui, palette: &Palette, text: &str) {
-    ui.add(
-        egui::Label::new(
-            egui::RichText::new(text)
-                .font(theme::regular(12.5))
-                .color(palette.secondary),
-        )
-        .wrap(),
-    );
-}
-
-/// One kind of skin inside the mini player's section: a title that stands
-/// out, and what belongs to it underneath.
-fn skin_part(
-    ui: &mut egui::Ui,
-    palette: &Palette,
-    title: &str,
-    add_contents: impl FnOnce(&mut egui::Ui),
-) {
-    ui.horizontal(|ui| {
-        let (bar, _) = ui.allocate_exact_size(vec2(4.0, 22.0), egui::Sense::hover());
-        ui.painter()
-            .rect_filled(bar, CornerRadius::same(2), palette.accent);
-        theme::text(ui, title, theme::bold(18.0), palette.text);
-    });
-    ui.add_space(6.0);
-    add_contents(ui);
-    ui.add_space(14.0);
 }
 
 fn section(
@@ -1230,6 +1194,9 @@ fn show_column(app: &mut App, ui: &mut egui::Ui) {
     let custom_titlebar = gettext(locale, "Custom title bar");
     let show_custom_titlebar = cfg!(target_os = "linux") || app.windows_controls_visible();
     let player_bar_vis = gettext(locale, "Player bar visualizer");
+    let design = gettext(locale, "Design");
+    let see_through = gettext(locale, "See-through window");
+    let calm = gettext(locale, "Calm visualizer");
     let player_bar_vis_click = gettext(locale, "Click player bar to change visualizer");
     // Follow system's own light and dark palettes. Omarchy's palette already
     // follows the desktop, so they are offered only without it.
@@ -1341,7 +1308,7 @@ fn show_column(app: &mut App, ui: &mut egui::Ui) {
             gettext(locale, "Frame rate"),
             gettext(
                 locale,
-                "How often the player bar and mini player visualizers draw. Lower rates use fewer resources. MilkDrop has its own.",
+                "How often the player bar visualizer draws. Lower rates use fewer resources. MilkDrop has its own.",
             ),
         ),
         pair_row(fastframe_theme::Base::Light),
@@ -1353,10 +1320,47 @@ fn show_column(app: &mut App, ui: &mut egui::Ui) {
                 "Hide the sidebar off the left edge; it slides over the page while the pointer rests there.",
             ),
         ),
+        RowText::new(
+            design.clone(),
+            if cfg!(windows) {
+                gettext(
+                    locale,
+                    "Mica takes its tint from your wallpaper and needs Windows 11. Apple Music has floating panels and a red accent; a theme you chose keeps its own colours.",
+                )
+            } else {
+                gettext(
+                    locale,
+                    "Apple Music has floating panels and a red accent; a theme you chose keeps its own colours.",
+                )
+            },
+        ),
+        RowText::new(
+            see_through.clone(),
+            if cfg!(windows) {
+                gettext(
+                    locale,
+                    "Let the desktop show through the window, blurred on Windows 11.",
+                )
+            } else {
+                gettext(locale, "Let the desktop show through the window.")
+            },
+        ),
+        RowText::new(
+            gettext(locale, "Transparency"),
+            gettext(locale, "How much of the desktop shows, in percent."),
+        )
+        .when(app.settings.see_through),
+        RowText::new(
+            calm.clone(),
+            gettext(
+                locale,
+                "Slow waves behind the player bar that swell with the song while it plays on this computer.",
+            ),
+        )
+        .when(visualizers),
     ];
     // This build offers no player bar visualizer, so neither it nor the
     // rows that only tune it (click to cycle, frame rate) show.
-    let _ = visualizers;
     for index in [8, 9, 10] {
         appearance_rows[index].available = false;
     }
@@ -1682,6 +1686,81 @@ fn show_column(app: &mut App, ui: &mut egui::Ui) {
                     pair_picker(app, ui, base, &row.title);
                 });
             }
+            filtered_row(
+                ui,
+                &palette,
+                &needle,
+                &appearance,
+                &appearance_rows[14],
+                |ui| {
+                    use crate::settings::Design;
+                    let mut choices = vec![(Design::Standard, gettext(locale, "Standard"))];
+                    if crate::backdrop::MICA {
+                        choices.push((Design::Mica, "Mica".into()));
+                    }
+                    choices.push((Design::Apple, "Apple Music".into()));
+                    // Laid right to left, so the last choice goes first.
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        for (choice, label) in choices.iter().rev() {
+                            let chosen = app.settings.design == *choice;
+                            if theme::soft_button(ui, &palette, None, label, chosen).clicked()
+                                && !chosen
+                            {
+                                app.actions.push(Action::SetDesign(*choice));
+                            }
+                        }
+                    });
+                },
+            );
+            filtered_row(
+                ui,
+                &palette,
+                &needle,
+                &appearance,
+                &appearance_rows[15],
+                |ui| {
+                    let mut on = app.settings.see_through;
+                    if widgets::switch(ui, &palette, &see_through, &mut on).changed() {
+                        app.actions.push(Action::SetSeeThrough(on));
+                    }
+                },
+            );
+            filtered_row(
+                ui,
+                &palette,
+                &needle,
+                &appearance,
+                &appearance_rows[16],
+                |ui| {
+                    if setting_slider(
+                        ui,
+                        &palette,
+                        &mut app.settings.see_through_percent,
+                        crate::settings::SEE_THROUGH_RANGE,
+                        |slider| slider.step_by(5.0),
+                        |value| value.suffix("%"),
+                    )
+                    .changed()
+                    {
+                        changed = true;
+                    }
+                },
+            );
+            filtered_row(
+                ui,
+                &palette,
+                &needle,
+                &appearance,
+                &appearance_rows[17],
+                |ui| {
+                    if widgets::switch(ui, &palette, &calm, &mut app.settings.calm_visualizer)
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                },
+            );
             filtered_row(
                 ui,
                 &palette,
@@ -2020,68 +2099,23 @@ fn show_column(app: &mut App, ui: &mut egui::Ui) {
         });
     }
 
-    let skins_folder = app.dirs.skins_dir();
-    app.winamp.poll_choices();
-    app.winamp.refresh_choices(&skins_folder, ui.ctx());
     let mini_player = gettext(locale, "Mini player");
     let always_on_top = gettext(locale, "Always on top");
     let show_in_taskbar = gettext(locale, "Show the mini player in taskbar");
-    let random_skin = gettext(locale, "Random skin");
-    let winamp_title = gettext(locale, "Winamp");
-    let player_title = gettext(locale, "Windows Media Player");
-    let names_of = |kind: SkinKind| {
-        app.winamp
-            .choices
-            .iter()
-            .filter(|choice| choice.kind == kind)
-            .map(|choice| choice.name.as_str())
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
     let mini_rows = [
         RowText::new(
             gettext(locale, "Show the mini player"),
             super::keys::platform_shortcut(
                 &gettext(
                     locale,
-                    "Use a Winamp or Windows Media Player skin. Press Ctrl+M to return. Drop a skin on either window to add it.",
+                    "A small window with the cover, the words and the controls. Press Ctrl+M to return.",
                 ),
                 &gettext(
                     locale,
-                    "Use a Winamp or Windows Media Player skin. Press Cmd+Shift+M to return. Drop a skin on either window to add it.",
+                    "A small window with the cover, the words and the controls. Press Cmd+Shift+M to return.",
                 ),
             )
             .to_owned(),
-        ),
-        RowText::new(
-            winamp_title.clone(),
-            format!(
-                "{} {}",
-                gettext(
-                    locale,
-                    "Classic .wsz skins. Find more at the Winamp Skin Museum.",
-                ),
-                names_of(SkinKind::Winamp)
-            ),
-        ),
-        RowText::new(
-            player_title.clone(),
-            format!(
-                "{} {}",
-                gettext(
-                    locale,
-                    "Windows Media Player .wmz skins. Find more in the Internet Archive's collection.",
-                ),
-                names_of(SkinKind::WindowsMediaPlayer)
-            ),
-        ),
-        RowText::new(
-            random_skin.clone(),
-            gettext(locale, "Pick another skin each time the mini player opens."),
-        ),
-        RowText::new(
-            gettext(locale, "Size"),
-            gettext(locale, "Whole-number scaling keeps skin pixels sharp."),
         ),
         RowText::new(
             always_on_top.clone(),
@@ -2099,13 +2133,6 @@ fn show_column(app: &mut App, ui: &mut egui::Ui) {
             ),
         )
         .when(app.taskbar_setting_visible()),
-        RowText::new(
-            gettext(locale, "Skins folder"),
-            gettext(
-                locale,
-                "Winamp and Windows Media Player skins are both kept here.",
-            ),
-        ),
     ];
     if section_matches(&needle, &mini_player, &mini_rows) {
         any_visible = true;
@@ -2117,175 +2144,7 @@ fn show_column(app: &mut App, ui: &mut egui::Ui) {
                     app.actions.push(Action::ToggleWinampWindow);
                 }
             });
-            filtered_row(ui, &palette, &needle, &mini_player, &mini_rows[7], |ui| {
-                if theme::soft_button(ui, &palette, Some(Icon::ExternalLink), &open_folder, false)
-                    .clicked()
-                {
-                    app.actions.push(Action::OpenSkinsFolder);
-                }
-            });
-            let choices = app.winamp.choices.clone();
-            let generation = app.winamp.choices_generation();
-            let listed = app.winamp.choices_known();
-            app.winamp.previews.begin(
-                ui.ctx(),
-                &app.dirs.skin_preview_dir(),
-                &choices,
-                generation,
-                listed,
-            );
-            let showing = app
-                .settings
-                .skin
-                .as_deref()
-                .and_then(|name| choices.iter().position(|choice| choice.name == name));
-            if mini_rows[1].matches(&needle, &mini_player) {
-                skin_part(ui, &palette, &winamp_title, |ui| {
-                    skin_note(
-                        ui,
-                        &palette,
-                        &gettext(
-                            locale,
-                            "Classic .wsz skins. Find more at the Winamp Skin Museum.",
-                        ),
-                    );
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        if theme::soft_button(
-                            ui,
-                            &palette,
-                            Some(Icon::Globe),
-                            &gettext(locale, "Skin Museum"),
-                            false,
-                        )
-                        .clicked()
-                        {
-                            app.actions
-                                .push(Action::OpenUrl("https://skins.webamp.org/".into()));
-                        }
-                    });
-                    ui.add_space(6.0);
-                    let kept: Vec<usize> = (0..choices.len())
-                        .filter(|index| choices[*index].kind == SkinKind::Winamp)
-                        .collect();
-                    let mut cards = vec![Card {
-                        key: BUILT_IN,
-                        label: "Spotifast",
-                    }];
-                    cards.extend(kept.iter().map(|index| Card {
-                        key: &choices[*index].name,
-                        label: choices[*index].label(),
-                    }));
-                    // With a Windows Media Player skin on, nothing here is.
-                    let current = match showing {
-                        None => Some(0),
-                        Some(index) => kept.iter().position(|kept| *kept == index).map(|at| at + 1),
-                    };
-                    let picked =
-                        skin_cards::grid(ui, &palette, &mut app.winamp.previews, &cards, current);
-                    if let Some(picked) = picked {
-                        app.actions.push(Action::SetSkin(
-                            picked
-                                .checked_sub(1)
-                                .map(|at| choices[kept[at]].name.clone()),
-                        ));
-                    }
-                });
-            }
-            if mini_rows[2].matches(&needle, &mini_player) {
-                skin_part(ui, &palette, &player_title, |ui| {
-                    skin_note(
-                        ui,
-                        &palette,
-                        &gettext(
-                            locale,
-                            "Windows Media Player .wmz skins. Find more in the Internet Archive's collection.",
-                        ),
-                    );
-                    ui.add_space(6.0);
-                    if theme::soft_button(
-                        ui,
-                        &palette,
-                        Some(Icon::Globe),
-                        &gettext(locale, "Windows Media Player Skins Collection"),
-                        false,
-                    )
-                    .clicked()
-                    {
-                        app.actions.push(Action::OpenUrl(
-                            "https://archive.org/details/windowsmediaplayerskinscollection".into(),
-                        ));
-                    }
-                    let kept: Vec<usize> = (0..choices.len())
-                        .filter(|index| choices[*index].kind == SkinKind::WindowsMediaPlayer)
-                        .collect();
-                    ui.add_space(6.0);
-                    // What comes with the app is not an installed skin.
-                    if kept
-                        .iter()
-                        .all(|index| crate::skin::SHIPPED.contains(&choices[*index].name.as_str()))
-                    {
-                        skin_note(
-                            ui,
-                            &palette,
-                            &gettext(
-                                locale,
-                                "Installed skins are in {folder}. None of this kind yet.",
-                            )
-                            .replace("{folder}", &skins_folder.display().to_string()),
-                        );
-                    }
-                    if !kept.is_empty() {
-                        let cards: Vec<Card> = kept
-                            .iter()
-                            .map(|index| Card {
-                                key: &choices[*index].name,
-                                label: choices[*index].label(),
-                            })
-                            .collect();
-                        let current =
-                            showing.and_then(|index| kept.iter().position(|kept| *kept == index));
-                        let picked = skin_cards::grid(
-                            ui,
-                            &palette,
-                            &mut app.winamp.previews,
-                            &cards,
-                            current,
-                        );
-                        if let Some(picked) = picked {
-                            app.actions
-                                .push(Action::SetSkin(Some(choices[kept[picked]].name.clone())));
-                        }
-                    }
-                });
-            }
-            app.winamp.previews.finish();
-            filtered_row(ui, &palette, &needle, &mini_player, &mini_rows[3], |ui| {
-                let mut random = app.settings.random_skin;
-                if widgets::switch(ui, &palette, &random_skin, &mut random).changed() {
-                    app.actions.push(Action::SetRandomSkin(random));
-                }
-            });
-            filtered_row(ui, &palette, &needle, &mini_player, &mini_rows[4], |ui| {
-                let scale = crate::winamp::WinampState::scale(
-                    &app.settings,
-                    ui.ctx().pixels_per_point(),
-                    &app.winamp.skin,
-                );
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    for candidate in 1..=crate::winamp::MAX_SCALE {
-                        let label = format!("{candidate}x");
-                        if theme::soft_button(ui, &palette, None, &label, candidate == scale)
-                            .clicked()
-                            && candidate != scale
-                        {
-                            app.actions.push(Action::SetSkinScale(candidate as u8));
-                        }
-                    }
-                });
-            });
-            filtered_row(ui, &palette, &needle, &mini_player, &mini_rows[5], |ui| {
+            filtered_row(ui, &palette, &needle, &mini_player, &mini_rows[1], |ui| {
                 ui.add_enabled_ui(app.window_level_supported, |ui| {
                     let mut on_top = app.settings.winamp_on_top && app.window_level_supported;
                     if widgets::switch(ui, &palette, &always_on_top, &mut on_top).changed() {
@@ -2294,7 +2153,7 @@ fn show_column(app: &mut App, ui: &mut egui::Ui) {
                 });
             });
             if app.taskbar_setting_visible() {
-                filtered_row(ui, &palette, &needle, &mini_player, &mini_rows[6], |ui| {
+                filtered_row(ui, &palette, &needle, &mini_player, &mini_rows[2], |ui| {
                     let mut visible = app.settings.winamp_show_taskbar;
                     let response = widgets::switch(ui, &palette, &show_in_taskbar, &mut visible);
                     if response.changed() {
@@ -2327,11 +2186,11 @@ fn show_column(app: &mut App, ui: &mut egui::Ui) {
             super::keys::platform_shortcut(
                 &gettext(
                     locale,
-                    "A projectM visualiser for local playback. Open it here, from the top bar, with Ctrl+Shift+K, or from the mini player's V menu. Press ? or F1 for its shortcuts.",
+                    "A projectM visualiser for local playback. Open it here, from the top bar, or with Ctrl+Shift+K. Press ? or F1 for its shortcuts.",
                 ),
                 &gettext(
                     locale,
-                    "A projectM visualiser for local playback. Open it here, from the top bar, with Cmd+Shift+K, or from the mini player's V menu. Press ? or F1 for its shortcuts.",
+                    "A projectM visualiser for local playback. Open it here, from the top bar, or with Cmd+Shift+K. Press ? or F1 for its shortcuts.",
                 ),
             )
             .to_owned(),
