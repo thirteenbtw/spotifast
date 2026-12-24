@@ -1394,6 +1394,10 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                 app.library.filter = "No matching playlist".into();
             }
             "queue" => app.show_queue_panel = true,
+            "smart-shuffle" => {
+                app.show_queue_panel = true;
+                app.show_smart_mix();
+            }
             "friends" => {
                 app.show_friends_panel = true;
                 app.friends = Loadable::Loaded(demo_friends());
@@ -6003,8 +6007,13 @@ mod tests {
                         ..Default::default()
                     },
                     |ui| {
-                        let field =
-                            crate::ui::widgets::playlist_picker(ui, app, &items, query, None);
+                        let field = crate::ui::widgets::playlist_picker(
+                            ui,
+                            app,
+                            &items,
+                            query,
+                            crate::ui::widgets::PickerMarks::Held(None),
+                        );
                         if focus {
                             field.request_focus();
                         }
@@ -6104,7 +6113,13 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    let field = crate::ui::widgets::playlist_picker(ui, app, &items, query, None);
+                    let field = crate::ui::widgets::playlist_picker(
+                        ui,
+                        app,
+                        &items,
+                        query,
+                        crate::ui::widgets::PickerMarks::Held(None),
+                    );
                     if focus {
                         field.request_focus();
                     }
@@ -6241,7 +6256,7 @@ mod tests {
                         app,
                         &items,
                         &mut query,
-                        Some(&mut checks),
+                        crate::ui::widgets::PickerMarks::Checks(&mut checks),
                     );
                 },
             );

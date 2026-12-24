@@ -8,7 +8,7 @@
 
 use egui::{Align, Color32, CornerRadius, Layout, Rect, Sense, UiBuilder, Vec2, pos2, vec2};
 
-use crate::app::App;
+use crate::app::{App, ShuffleMode};
 use crate::i18n::gettext;
 use crate::model::Action;
 use crate::player::RepeatMode;
@@ -397,19 +397,28 @@ fn cover_controls(app: &mut App, ui: &mut egui::Ui, cover: Rect, now: &crate::ap
     let large = small * 1.6;
     let x = cover.center().x;
     let shuffle_color = if now.shuffle { white } else { quiet };
+    let smart = app.shuffle_mode() == ShuffleMode::Smart;
     if glyph_button(
         ui,
         id.with("shuffle"),
-        Icon::Shuffle,
+        if smart {
+            Icon::ShuffleSmart
+        } else {
+            Icon::Shuffle
+        },
         pos2(x - gap * 2.0, row_y),
         small,
         shuffle_color,
         fade,
-        &gettext(locale, "Shuffle"),
+        &if smart {
+            gettext(locale, "Smart Shuffle")
+        } else {
+            gettext(locale, "Shuffle")
+        },
     )
     .clicked()
     {
-        app.actions.push(Action::ToggleShuffle);
+        app.actions.push(Action::CycleShuffle);
     }
     if glyph_button(
         ui,

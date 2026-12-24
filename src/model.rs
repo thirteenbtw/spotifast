@@ -1286,6 +1286,10 @@ pub enum Action {
     ToggleShuffle,
     CycleRepeat,
     SetShuffle(bool),
+    /// Shuffle a playlist or Liked Songs with Spotify's suggestions mixed in.
+    SetSmartShuffle,
+    /// The shuffle button: shuffle, Smart Shuffle where offered, then off.
+    CycleShuffle,
     SetRepeat(crate::player::RepeatMode),
     AddToQueue {
         uri: String,

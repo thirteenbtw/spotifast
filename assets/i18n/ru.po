@@ -4979,3 +4979,26 @@ msgstr "Выравнивает громкость треков. Если вык�
 #~ msgid "Reduce lyrics motion"
 #~ msgstr "Уменьшить анимацию текста"
 
+#: src/ui/player_bar.rs src/ui/fullscreen.rs src/ui/collection.rs
+msgid "Smart Shuffle"
+msgstr "Умное перемешивание"
+
+#: src/ui/player_bar.rs src/ui/widgets.rs
+msgid "Suggested by Spotify"
+msgstr "Рекомендация Spotify"
+
+#: src/app/smart_shuffle.rs
+msgid "Smart Shuffle isn't available here right now. Playing with regular Shuffle."
+msgstr "Умное перемешивание сейчас здесь недоступно. Включено обычное перемешивание."
+
+#: src/ui/stats.rs
+msgid "stats.fm shows how often you played each song only after you import your Spotify history."
+msgstr "stats.fm показывает число прослушиваний каждого трека только после импорта истории Spotify."
+
+#: src/ui/stats.rs
+msgid "How to import it"
+msgstr "Как импортировать"
+
+#: src/ui/widgets.rs
+msgid "Already in this playlist"
+msgstr "Уже в этом плейлисте"

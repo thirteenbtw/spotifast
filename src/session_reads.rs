@@ -27,6 +27,7 @@ use crate::api::models::{
     Album, Artist, ArtistRef, BlendMember, Episode, ExternalIds, Image, Owner, Page, PlayableItem,
     Playlist, PlaylistItem, Show, Track, TrackCount, UserRef,
 };
+use crate::smart_shuffle::{LensSong, SmartMix};
 
 const IMAGE_HOST: &str = "https://i.scdn.co/image/";
 
@@ -1125,6 +1126,78 @@ pub async fn station(session: &Session, station: &str) -> anyhow::Result<Vec<Tra
     ))
 }
 
+/// The songs of a playlist, or Liked Songs, mixed with Spotify's Smart
+/// Shuffle suggestions. A suggestion that cannot play here is left out.
+pub async fn smart_mix(session: &Session, context: &str) -> anyhow::Result<SmartMix> {
+    let lens = crate::smart_shuffle::lens_uri(context)
+        .ok_or_else(|| anyhow::anyhow!("Spotify mixes no suggestions into {context}"))?;
+    let resolved = session.spclient().get_context(&lens).await?;
+    let mut mix = SmartMix::new(lens_songs(&resolved));
+    let picks: Vec<SpotifyUri> = mix
+        .picks
+        .iter()
+        .filter_map(|uri| SpotifyUri::from_uri(uri).ok())
+        .collect();
+    let market = Market::of(session);
+    match metadata_tolerating(
+        session,
+        market.as_ref(),
+        picks.iter(),
+        &mix.picks.iter().cloned().collect(),
+    )
+    .await
+    {
+        Ok(found) => {
+            mix.without(
+                &found
+                    .iter()
+                    .filter(|(_, item)| {
+                        matches!(item, PlayableItem::Track(track) if track.is_playable == Some(false))
+                    })
+                    .map(|(uri, _)| uri.clone())
+                    .collect(),
+            );
+            mix.details = found
+                .into_values()
+                .filter_map(|item| match item {
+                    PlayableItem::Track(track) => Some(track),
+                    PlayableItem::Episode(_) => None,
+                })
+                .collect();
+        }
+        // The mix plays without them; the names follow as each song starts.
+        Err(_) => log::warn!("no details for the suggestions in {context}"),
+    }
+    Ok(mix)
+}
+
+/// The songs of a context resolved with the Smart Shuffle lens, named by URI
+/// or by raw id.
+fn lens_songs(context: &librespot_protocol::context::Context) -> Vec<LensSong> {
+    context
+        .pages
+        .iter()
+        .flat_map(|page| &page.tracks)
+        .filter_map(|track| {
+            let uri = track_uri(track)?;
+            Some(LensSong::read(uri.to_uri(), |key| {
+                track.metadata.get(key).map(String::as_str)
+            }))
+        })
+        .collect()
+}
+
+/// The song a context lists, named by URI or by raw id.
+fn track_uri(track: &librespot_protocol::context_track::ContextTrack) -> Option<SpotifyUri> {
+    match track.uri.as_deref().filter(|uri| !uri.is_empty()) {
+        Some(uri) => SpotifyUri::from_uri(uri).ok(),
+        None => SpotifyId::from_raw(track.gid.as_deref()?)
+            .ok()
+            .map(|id| SpotifyUri::Track { id }),
+    }
+    .filter(|uri| matches!(uri, SpotifyUri::Track { .. }))
+}
+
 /// The station's songs, with its song seed first, or an error when Spotify
 /// resolved no songs at all.
 fn station_uris(
@@ -1187,15 +1260,7 @@ fn station_songs(context: &librespot_protocol::context::Context) -> Vec<SpotifyU
         .pages
         .iter()
         .flat_map(|page| &page.tracks)
-        .filter_map(
-            |track| match track.uri.as_deref().filter(|uri| !uri.is_empty()) {
-                Some(uri) => SpotifyUri::from_uri(uri).ok(),
-                None => SpotifyId::from_raw(track.gid.as_deref()?)
-                    .ok()
-                    .map(|id| SpotifyUri::Track { id }),
-            },
-        )
-        .filter(|uri| matches!(uri, SpotifyUri::Track { .. }))
+        .filter_map(track_uri)
         .filter(|uri| seen.insert(uri.to_uri()))
         .collect()
 }
@@ -3940,6 +4005,23 @@ mod tests {
                 "spotify:track:4uLU6hMCjMI75M1A2tKUQC",
             ]
         );
+    }
+
+    #[test]
+    fn the_smart_shuffle_lens_marks_suggestions_and_places() {
+        let mut context = station_context(&[STATION_SEED, STATION_OTHER, "spotify:episode:x"]);
+        let tracks = &mut context.pages[0].tracks;
+        for (track, key, value) in [
+            (0, "shuffle.distribution", "d(2)"),
+            (1, "shuffle.distribution", "d(1)"),
+            (1, "provider", "enhanced_recommendation"),
+        ] {
+            tracks[track].metadata.insert(key.into(), value.into());
+        }
+        let mix = SmartMix::new(lens_songs(&context));
+        assert_eq!(mix.songs, [STATION_OTHER, STATION_SEED]);
+        assert_eq!(mix.own, [STATION_SEED]);
+        assert!(mix.picks.contains(STATION_OTHER));
     }
 
     const STATION_SEED_ID: &str = "3JA9Jsuxr4xgHXEawAdCp4";

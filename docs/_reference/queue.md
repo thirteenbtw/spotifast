@@ -36,6 +36,12 @@ While another collection plays, toggling Shuffle changes that playback's mode
 without switching to the page's collection. The queue then reflects the new
 play order.
 
+Smart Shuffle plays a playlist or Liked Songs as a list of up to 500 songs in
+the order Spotify gives, starting with the chosen song or, without one, with
+one of your own songs. The playlist stays named as the source. Turning Smart
+Shuffle on or off keeps the current song where it is and changes what follows.
+Turning it off during a suggested song returns to the playlist after it.
+
 Since 0.8.0, starting a playlist in its original order explicitly
 names its first available song from the loaded prefix. If that prefix is not
 loaded, it requests playlist position zero. A page loaded from the middle

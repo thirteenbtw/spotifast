@@ -1,6 +1,6 @@
 name: Fork release
 
-# Publishes this fork's Windows build as a GitHub release, signed with the
+# Publishes this fork's Windows and Apple silicon builds as a GitHub release, signed with the
 # fork's own key (assets/fork-update-public-key.hex), so every copy of the
 # fork updates itself from here and never from crmne/spotifast.
 #
@@ -119,8 +119,51 @@ jobs:
           path: dist/*.zip
           if-no-files-found: error
 
+  # Signed ad hoc: without an Apple Developer ID, macOS asks for a
+  # confirmation in Privacy & Security the first time the app opens.
+  macos:
+    needs: version
+    if: needs.version.outputs.version != ''
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TARGET: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+      - name: Set the fork version
+        run: |
+          perl -0pi -e 's/^version = "[^"]+"/version = "$ENV{VERSION}"/m' Cargo.toml
+          grep -m1 '^version' Cargo.toml
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ env.TARGET }}
+      - run: rustup target add "$TARGET"
+      - run: cargo build --release --target "$TARGET"
+      - name: Check the binary
+        run: |
+          binary="target/$TARGET/release/spotifast"
+          reported=$("$binary" --version)
+          if [ "$reported" != "spotifast $VERSION" ]; then
+            echo "::error::The binary reports '$reported', expected spotifast $VERSION"
+            exit 1
+          fi
+      # The name the updater asks for on Apple silicon (src/updates.rs).
+      - name: Package
+        run: |
+          mkdir -p dist payload
+          bash packaging/macos/bundle.sh "target/$TARGET/release/spotifast" payload/Spotifast.app "$VERSION"
+          cp README.md LICENSE payload/
+          ruby packaging/macos/dmg.rb payload "dist/spotifast-v${VERSION}-macos-arm64.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*.dmg
+          if-no-files-found: error
+
   publish:
-    needs: [version, windows]
+    needs: [version, windows, macos]
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -130,8 +173,8 @@ jobs:
           ref: ${{ needs.version.outputs.sha }}
       - uses: actions/download-artifact@v4
         with:
-          name: windows
           path: dist
+          merge-multiple: true
       # checksums.txt in sha256sum format, and checksums.txt.sig: the raw
       # 64-byte Ed25519 signature over its exact bytes, which the updater
       # checks against assets/fork-update-public-key.hex before downloading.
@@ -144,7 +187,7 @@ jobs:
             exit 1
           fi
           cd dist
-          sha256sum -- *.zip > checksums.txt
+          sha256sum -- *.zip *.dmg > checksums.txt
           cat checksums.txt
           key="$RUNNER_TEMP/key.pem"
           umask 077
@@ -172,6 +215,9 @@ jobs:
             echo "Spotifast fork build $VERSION, from commit $SHA."
             echo
             echo "Windows x64: download the zip, unpack it anywhere and run spotifast.exe."
+            echo "Mac with an M-series chip: open the dmg and drag Spotifast to Applications."
+            echo "The app has no Apple signature. If macOS refuses to open it, choose"
+            echo "Open Anyway in System Settings > Privacy & Security."
             echo "It updates itself from this fork's releases from then on."
           } > notes.md
           gh release create "v$VERSION" dist/* \

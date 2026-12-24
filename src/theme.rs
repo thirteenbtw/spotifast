@@ -616,6 +616,7 @@ fastframe_icons::icons! {
         Settings => lucide "settings",
         Shrink => "shrink",
         Shuffle => "shuffle",
+        ShuffleSmart => "shuffle-smart",
         SkipBack => "skip-back",
         SkipBackFilled => "skip-back-filled",
         SkipForward => "skip-forward",

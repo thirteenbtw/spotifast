@@ -871,7 +871,28 @@ fn add_to_playlist_menu(ui: &mut MenuUi<'_>, app: &mut App, items: &[PlayableIte
                 .filter(|(last_frame, _)| frame.saturating_sub(*last_frame) <= 1);
             let fresh = previous.is_none();
             let mut query = previous.map(|(_, query)| query).unwrap_or_default();
-            let field = playlist_picker(ui, app, items, &mut query, None);
+            // Where the song already is. Read once as the menu opens, then
+            // completed by what the search through unread playlists finds.
+            let held = match items {
+                [item] => {
+                    let checks_id = query_id.with("held");
+                    let mut held = ui
+                        .data(|data| data.get_temp::<PlaylistChecks>(checks_id))
+                        .filter(|held| !fresh && held.uri == item.uri())
+                        .unwrap_or_else(|| {
+                            let held = PlaylistChecks::new(app, item);
+                            if held.has_unread() {
+                                app.actions.push(Action::FindInPlaylists(held.uri.clone()));
+                            }
+                            held
+                        });
+                    held.learn(app);
+                    ui.data_mut(|data| data.insert_temp(checks_id, held.clone()));
+                    Some(held)
+                }
+                _ => None,
+            };
+            let field = playlist_picker(ui, app, items, &mut query, PickerMarks::Held(held));
             if fresh {
                 field.request_focus();
             }
@@ -879,8 +900,10 @@ fn add_to_playlist_menu(ui: &mut MenuUi<'_>, app: &mut App, items: &[PlayableIte
         },
     );
     if opened.is_none() {
-        ui.ui()
-            .data_mut(|data| data.remove::<(u64, String)>(query_id));
+        ui.ui().data_mut(|data| {
+            data.remove::<(u64, String)>(query_id);
+            data.remove::<PlaylistChecks>(query_id.with("held"));
+        });
     }
 }
 
@@ -997,6 +1020,14 @@ impl PlaylistChecks {
     }
 }
 
+/// What the playlist picker shows at the end of its rows.
+pub(crate) enum PickerMarks<'a> {
+    /// Checks to turn on and off, as in the heart's menu.
+    Checks(&'a mut PlaylistChecks),
+    /// The playlists that already hold the one song being added.
+    Held(Option<PlaylistChecks>),
+}
+
 /// Shared by single-item and selection menus. Filtering is local and keeps
 /// the existing playlist edit permissions and library order. With `checks`,
 /// as the heart's menu, Liked Songs leads the list and a click or Enter
@@ -1006,8 +1037,12 @@ pub(crate) fn playlist_picker(
     app: &mut App,
     items: &[PlayableItem],
     query: &mut String,
-    mut checks: Option<&mut PlaylistChecks>,
+    marks: PickerMarks<'_>,
 ) -> egui::Response {
+    let (mut checks, held) = match marks {
+        PickerMarks::Checks(checks) => (Some(checks), None),
+        PickerMarks::Held(held) => (None, held),
+    };
     let palette = app.palette;
     let locale = app.locale;
     ui.set_min_width(220.0);
@@ -1116,6 +1151,7 @@ pub(crate) fn playlist_picker(
             } else {
                 Mark::Unchecked
             }),
+            false,
         );
         if clicked {
             checks.liked = !checks.liked;
@@ -1170,7 +1206,17 @@ pub(crate) fn playlist_picker(
                         name,
                         chosen,
                         checks.as_deref().map(|checks| checks.mark(id)),
+                        held.as_ref()
+                            .is_some_and(|held| held.mark(id) == Mark::Checked),
                     );
+                    let row = if held
+                        .as_ref()
+                        .is_some_and(|held| held.mark(id) == Mark::Checked)
+                    {
+                        row.on_hover_text(gettext(locale, "Already in this playlist"))
+                    } else {
+                        row
+                    };
                     if chosen && moved {
                         row.scroll_to_me(None);
                     }
@@ -1194,7 +1240,7 @@ pub(crate) fn playlist_picker(
 
 /// A playlist in the picker, with its cover. A row with a `mark` shows a
 /// check that a click turns on or off, leaving the menu open; otherwise a
-/// click closes the menu.
+/// click closes the menu. `held` ticks a playlist that has the song already.
 fn picker_row(
     ui: &mut Ui,
     palette: &Palette,
@@ -1202,6 +1248,7 @@ fn picker_row(
     label: &str,
     highlighted: bool,
     mark: Option<Mark>,
+    held: bool,
 ) -> (egui::Response, bool) {
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(vec2(width, 36.0), Sense::click());
@@ -1214,7 +1261,7 @@ fn picker_row(
             Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(28.0));
         cover(ui, cover_rect);
         let x = cover_rect.right() + 10.0;
-        let right = rect.right() - if mark.is_some() { 36.0 } else { 10.0 };
+        let right = rect.right() - if mark.is_some() || held { 36.0 } else { 10.0 };
         let galley = crate::bidi::layout(
             ui.painter(),
             label,
@@ -1233,6 +1280,12 @@ fn picker_row(
             galley,
             palette.text,
         );
+        if held {
+            let center = pos2(rect.right() - 20.0, rect.center().y);
+            Icon::Check
+                .image(palette.accent, 15.0)
+                .paint_at(ui, Rect::from_center_size(center, Vec2::splat(15.0)));
+        }
         if let Some(mark) = mark {
             let center = pos2(rect.right() - 20.0, rect.center().y);
             match mark {
@@ -2353,6 +2406,7 @@ pub(crate) fn title_cell(
     let added = row
         .added_at
         .filter(|a| added && !a.starts_with("1970-01-01"));
+    let smart_pick = matches!(row.context, RowContext::Queue) && app.is_smart_pick(row.item.uri());
     let clip = ui.clip_rect();
     ui.set_clip_rect(title_rect.intersect(clip));
     if row.thin {
@@ -2360,6 +2414,9 @@ pub(crate) fn title_cell(
         line.text(row.item.name(), theme::medium(14.0), title_color);
         match row.item {
             PlayableItem::Track(track) => {
+                if smart_pick {
+                    smart_badge(&mut line, app, id);
+                }
                 if track.explicit {
                     explicit_badge(&mut line, &palette);
                 }
@@ -2431,6 +2488,9 @@ pub(crate) fn title_cell(
         line.set_max_width(width);
         match row.item {
             PlayableItem::Track(track) => {
+                if smart_pick {
+                    smart_badge(&mut line, app, id);
+                }
                 if track.explicit {
                     explicit_badge(&mut line, &palette);
                 }
@@ -2944,6 +3004,17 @@ pub fn drag_ghost(ctx: &egui::Context, palette: &Palette, locale: Locale) {
                     });
                 });
         });
+}
+
+/// Marks a song Smart Shuffle added.
+fn smart_badge(line: &mut Line<'_>, app: &App, id: egui::Id) {
+    let rect = line.square(13.0);
+    let ui = line.ui();
+    Icon::Sparkles
+        .image(app.palette.accent, 13.0)
+        .paint_at(ui, rect);
+    ui.interact(rect, id.with("smart-pick"), Sense::hover())
+        .on_hover_text(gettext(app.locale, "Suggested by Spotify"));
 }
 
 pub(crate) fn explicit_badge(line: &mut Line<'_>, palette: &Palette) {

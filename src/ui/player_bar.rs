@@ -3,14 +3,14 @@
 use egui::emath::GuiRounding as _;
 use egui::{Align, Color32, Frame, Layout, Margin, Rect, Sense, UiBuilder, Vec2, pos2, vec2};
 
-use crate::app::{App, NowPlaying};
+use crate::app::{App, NowPlaying, ShuffleMode};
 use crate::i18n::gettext;
 use crate::model::{Action, DragTrack, Page};
 use crate::player::RepeatMode;
 use crate::theme::{self, Icon};
 use crate::util;
 
-use super::widgets::{PlaylistChecks, SliderEvent, thin_slider, thin_slider_at};
+use super::widgets::{PickerMarks, PlaylistChecks, SliderEvent, thin_slider, thin_slider_at};
 
 /// How much of the playing art's tint the bar's fill carries.
 const TINT_STRENGTH: f32 = 0.12;
@@ -522,6 +522,7 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
     let heart_width = if now.is_episode { 0.0 } else { 42.0 };
     let text_left = cover_rect.right() + 12.0;
     let text_width = (region.right() - text_left - heart_width).max(40.0);
+    let smart_pick = app.is_smart_pick(&now.uri);
     let displayed_text_width: f32 = {
         let title =
             ui.painter()
@@ -531,7 +532,12 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
             theme::regular(12.0),
             palette.secondary,
         );
-        title.size().x.max(subtitle.size().x).min(text_width)
+        let badge = if smart_pick { 16.0 } else { 0.0 };
+        title
+            .size()
+            .x
+            .max(subtitle.size().x + badge)
+            .min(text_width)
     };
     let info_rect = Rect::from_min_size(pos2(text_left, cy - 18.0), vec2(text_width, 36.0));
 
@@ -564,6 +570,17 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
             responses.push(response);
         } else {
             ui.spacing_mut().item_spacing.x = 0.0;
+            if smart_pick {
+                let (rect, badge) = ui.allocate_exact_size(vec2(16.0, 14.0), Sense::hover());
+                Icon::Sparkles.image(palette.accent, 12.0).paint_at(
+                    ui,
+                    Rect::from_center_size(
+                        pos2(rect.left() + 6.0, rect.center().y),
+                        Vec2::splat(12.0),
+                    ),
+                );
+                badge.on_hover_text(gettext(app.locale, "Suggested by Spotify"));
+            }
             for (index, artist) in now.artists.iter().enumerate() {
                 if index > 0 {
                     theme::text(ui, ", ", theme::regular(12.0), palette.secondary);
@@ -688,7 +705,7 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
                             app,
                             std::slice::from_ref(item),
                             &mut query,
-                            Some(&mut checks),
+                            PickerMarks::Checks(&mut checks),
                         );
                         if fresh {
                             field.request_focus();
@@ -782,12 +799,22 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
     let hidden = ui.opacity() == 0.0;
 
     let shuffle_color = if shuffle { palette.accent } else { dim };
+    let smart = app.shuffle_mode() == ShuffleMode::Smart;
+    let shuffle_label = if smart {
+        gettext(app.locale, "Smart Shuffle")
+    } else {
+        gettext(app.locale, "Shuffle")
+    };
     let id = transport_id(ui, "shuffle");
     let shuffle_button = theme::icon_button_in_cell(
         ui,
         id,
         slot(widths[0]),
-        Icon::Shuffle,
+        if smart {
+            Icon::ShuffleSmart
+        } else {
+            Icon::Shuffle
+        },
         17.0,
         shuffle_color,
         if shuffle {
@@ -796,18 +823,18 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
             palette.text
         },
         hidden,
-        &gettext(app.locale, "Shuffle"),
+        &shuffle_label,
     );
     shuffle_button.widget_info(|| {
         egui::WidgetInfo::selected(
             egui::Role::CheckBox,
             ui.is_enabled(),
             shuffle,
-            gettext(app.locale, "Shuffle"),
+            shuffle_label.as_ref(),
         )
     });
     if shuffle_button.clicked() {
-        app.actions.push(Action::ToggleShuffle);
+        app.actions.push(Action::CycleShuffle);
     }
 
     let id = transport_id(ui, "previous");

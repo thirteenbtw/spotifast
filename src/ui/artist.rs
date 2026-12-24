@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::api::models::{Artist, PlayableItem, pick_image};
+use crate::api::models::{Artist, PlayableItem, SavedTrack, pick_image};
 use crate::app::App;
 use crate::i18n::{Locale, gettext, ngettext, pgettext};
 use crate::model::{Action, DiscographyFilter, Loadable, Page, RowContext};
@@ -112,6 +112,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
                 }
             }
             ui.add_space(20.0);
+
+            liked_songs(app, ui, artist);
 
             if let Some(upcoming) = app.artist_prereleases.get(&artist.uri).cloned()
                 && upcoming.is_upcoming(jiff::Timestamp::now().as_second())
@@ -365,6 +367,95 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
     app.artist_pages.insert(id.to_string(), page);
 }
 
+/// How many of the artist's liked songs show before "See more".
+const LIKED_SHOWN: usize = 5;
+
+/// The artist's songs the listener has in Liked Songs, newest first. Nothing
+/// shows while there are none.
+fn liked_songs(app: &mut App, ui: &mut egui::Ui, artist: &Artist) {
+    // The rows come from Liked Songs, read once and then kept on disk.
+    if !app.library.liked.is_complete() && app.library.liked.error.is_none() {
+        if app.library.liked.loaded_once {
+            app.load_more(Page::LikedSongs);
+        } else {
+            app.ensure_loaded(Page::LikedSongs);
+        }
+    }
+    let items = liked_by(app.library.liked.items.iter(), &artist.id);
+    if items.is_empty() {
+        return;
+    }
+    let palette = app.palette;
+    let locale = app.locale;
+    let title = format!("{} · {}", gettext(locale, "Liked Songs"), items.len());
+    theme::section_title(ui, &palette, &title);
+    ui.add_space(4.0);
+    let uris: Arc<[String]> = items
+        .iter()
+        .map(|item| item.uri().to_string())
+        .collect::<Vec<_>>()
+        .into();
+    let context = RowContext::Uris(uris);
+    let all_id = ui.make_persistent_id(("artist-liked-all", &artist.id));
+    let all = ui.data(|data| data.get_temp::<bool>(all_id).unwrap_or_default());
+    let shown = if all { items.len() } else { LIKED_SHOWN };
+    ui.push_id("artist-liked", |ui| {
+        ui.add_enabled_ui(app.network_reachable, |ui| {
+            for (index, item) in items.iter().take(shown).enumerate() {
+                widgets::track_row(
+                    ui,
+                    app,
+                    TrackRow {
+                        index,
+                        number: Some(index + 1),
+                        item,
+                        context: &context,
+                        show_cover: !app.settings.tracklist_compact,
+                        show_album: false,
+                        added_at: None,
+                        added_by: None,
+                        show_added_by: false,
+                        show_plays: false,
+                        compact: false,
+                        thin: app.settings.tracklist_compact,
+                        shift: 0.0,
+                        picked: false,
+                        picked_songs: &[],
+                        picked_positions: &[],
+                        position: None,
+                    },
+                );
+            }
+        });
+    });
+    if items.len() > LIKED_SHOWN {
+        ui.add_space(6.0);
+        let label = if all {
+            gettext(locale, "Show less")
+        } else {
+            gettext(locale, "See more")
+        };
+        if theme::soft_button(ui, &palette, None, &label, false).clicked() {
+            ui.data_mut(|data| data.insert_temp(all_id, !all));
+        }
+    }
+    ui.add_space(20.0);
+}
+
+/// The liked songs that name the artist with `id`, as main artist or guest.
+fn liked_by<'a>(liked: impl Iterator<Item = &'a SavedTrack>, id: &str) -> Vec<PlayableItem> {
+    liked
+        .filter(|saved| {
+            saved
+                .track
+                .artists
+                .iter()
+                .any(|artist| artist.id.as_deref() == Some(id))
+        })
+        .map(|saved| PlayableItem::Track(saved.track.clone()))
+        .collect()
+}
+
 fn upcoming_release(
     app: &mut App,
     ui: &mut egui::Ui,
@@ -582,6 +673,35 @@ fn artist_actions(app: &mut App, ui: &mut egui::Ui, artist: &Artist) {
 mod tests {
     use super::*;
     use crate::api::models::Followers;
+
+    #[test]
+    fn liked_songs_name_the_artist_as_main_or_guest() {
+        use crate::api::models::{ArtistRef, Track};
+        let saved = |uri: &str, artists: &[&str]| SavedTrack {
+            track: Track {
+                uri: uri.into(),
+                artists: artists
+                    .iter()
+                    .map(|id| ArtistRef {
+                        id: Some((*id).into()),
+                        ..Default::default()
+                    })
+                    .collect(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let liked = [
+            saved("own", &["a"]),
+            saved("other", &["b"]),
+            saved("guest", &["b", "a"]),
+        ];
+        let uris: Vec<_> = liked_by(liked.iter(), "a")
+            .iter()
+            .map(|item| item.uri().to_string())
+            .collect();
+        assert_eq!(uris, ["own", "guest"]);
+    }
 
     #[test]
     fn the_byline_leads_with_monthly_listeners_once_spotify_gives_them() {
