@@ -33,7 +33,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         .default_size(app.settings.queue_width)
         .size_range(fit.range.clone())
         .show_separator_line(false)
-        .frame(super::side_frame(app, false, Margin::symmetric(12, 12)));
+        .frame(super::side_frame(app, Margin::symmetric(12, 12)));
     let response = panel.show(ui, |ui| {
         // The panel sits where the Queue would, under the same controls.
         let window_controls =

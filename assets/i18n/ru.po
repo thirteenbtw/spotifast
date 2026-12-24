@@ -5016,22 +5016,6 @@ msgid "Volume {volume}%. Scroll to change it, click to mute"
 msgstr "Громкость {volume}%. Колесо меняет её, щелчок выключает звук"
 
 #: src/ui/settings.rs
-msgid "Design"
-msgstr "Дизайн"
-
-#: src/ui/settings.rs
-msgid "Standard"
-msgstr "Обычный"
-
-#: src/ui/settings.rs
-msgid "Mica takes its tint from your wallpaper and needs Windows 11. Apple Music has floating panels and neutral greys; a theme you chose keeps its own colours."
-msgstr "Mica берёт оттенок с обоев, нужна Windows 11. Apple Music: парящие панели и нейтральные серые тона; у выбранной вами темы цвета остаются свои."
-
-#: src/ui/settings.rs
-msgid "Apple Music has floating panels and neutral greys; a theme you chose keeps its own colours."
-msgstr "Apple Music: парящие панели и нейтральные серые тона; у выбранной вами темы цвета остаются свои."
-
-#: src/ui/settings.rs
 msgid "See-through window"
 msgstr "Полупрозрачное окно"
 

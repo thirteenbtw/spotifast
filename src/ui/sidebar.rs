@@ -553,7 +553,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         .show_separator_line(false)
         .frame(super::side_frame(
             app,
-            true,
             Margin {
                 left: 12,
                 right: 8,

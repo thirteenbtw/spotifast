@@ -208,7 +208,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         .default_size(app.settings.lyrics_width)
         .size_range(fit.range.clone())
         .show_separator_line(false)
-        .frame(super::side_frame(app, false, Margin::symmetric(12, 12)));
+        .frame(super::side_frame(app, Margin::symmetric(12, 12)));
     let response = panel.show(ui, |ui| {
         let window_controls = super::window_controls_reservation(
             ui.ctx(),
@@ -554,9 +554,6 @@ pub fn fullscreen(app: &mut App, ui: &mut egui::Ui) {
         });
 }
 
-/// The widest the lyrics get beside the cover, so lines stay easy to read.
-const LYRICS_BESIDE_WIDTH: f32 = 640.0;
-
 /// The narrowest window that shows the cover beside the lyrics; narrower
 /// ones keep a single column with a small cover in the heading.
 const COVER_BESIDE_MIN_WIDTH: f32 = 900.0;
@@ -571,93 +568,71 @@ fn with_cover(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: f32) {
         pos2(rect.left() + 48.0, rect.top() + top),
         pos2(rect.right() - 48.0, rect.bottom() - 96.0),
     );
-    // The cover moves aside only for words to read. While they load it
-    // stays in the middle, so a song that turns out to have none never
-    // moves at all. The person can also send the words away.
+    // The cover moves aside only for words to read or the queue. While the
+    // words load it stays in the middle, so a song that turns out to have
+    // none never moves at all. The person can also send the words away.
+    let queue = app.show_queue_panel;
     let words = matches!(&app.lyrics, Loadable::Loaded(Some(lyrics)) if !lyrics.instrumental)
         && !super::fullscreen::lyrics_hidden(ui.ctx());
     let caption = super::fullscreen::CAPTION_HEIGHT;
-    // The queue docks right while its flag is on, in both arrangements.
-    // Without it the room below is untouched, preserving the stock layout.
-    let gap = 64.0;
-    let queue_width = if app.show_queue_panel {
-        // Shared with the side panel's persisted width; the column's drag
-        // strip below writes the same field.
-        app.settings.queue_width.clamp(
-            super::queue::FULLSCREEN_COLUMN_MIN,
-            super::queue::FULLSCREEN_COLUMN_MAX,
-        )
-    } else {
-        0.0
+    let beside = queue || words;
+    // How far the cover is on its way from the middle to the left.
+    let moved = ui.ctx().animate_bool_with_time(
+        egui::Id::unique("fullscreen-cover-beside"),
+        beside,
+        crate::motion::seconds(ui.ctx(), 0.35),
+    );
+    let moved = super::fullscreen::stage(moved, 0.0, 1.0);
+    // In the middle, alone.
+    let alone = {
+        let side = (below.height() - caption - 50.0)
+            .min(below.width() * 0.5)
+            .clamp(200.0, 560.0);
+        Rect::from_center_size(below.center(), vec2(side, side + caption))
     };
-    let queue_gap = if app.show_queue_panel { gap } else { 0.0 };
-    let lyrics_end = below.right() - queue_width - queue_gap;
-    if app.show_queue_panel {
-        let queue_rect = Rect::from_min_max(
-            pos2(below.right() - queue_width, below.top()),
-            pos2(below.right(), below.bottom()),
+    // A tenth of the way in on the left, with the words or the queue from the
+    // middle of the window.
+    let aside = {
+        let side = (rect.height() * 0.6)
+            .min(rect.width() * 0.34)
+            .min(rect.height() - caption - 40.0)
+            .max(200.0);
+        Rect::from_min_size(
+            pos2(
+                rect.left() + rect.width() * 0.08,
+                rect.center().y - (side + caption) / 2.0,
+            ),
+            vec2(side, side + caption),
+        )
+    };
+    let side = egui::lerp(alone.width()..=aside.width(), moved);
+    let column = Rect::from_center_size(
+        alone.center().lerp(aside.center(), moved),
+        vec2(side, side + caption),
+    );
+    super::fullscreen::cover(app, ui, column);
+    if beside {
+        let left = (rect.left() + rect.width() * 0.476).max(aside.right() + 48.0);
+        let width = (rect.width() * 0.42).min(rect.right() - 64.0 - left);
+        // The queue takes the words' place and gives it back, each fading in.
+        let turned = ui.ctx().animate_bool_with_time(
+            egui::Id::unique("fullscreen-queue-in"),
+            queue,
+            crate::motion::seconds(ui.ctx(), 0.3),
         );
-        let mut queue_ui = ui.new_child(UiBuilder::new().max_rect(queue_rect));
-        super::queue::fullscreen_column(app, &mut queue_ui);
-    }
-    if words {
-        if app.show_queue_panel {
-            // The cover docks left; the lyrics take the middle that remains.
-            let room = lyrics_end - below.left();
-            let side = (room * 0.42)
-                .min(below.height() - caption)
-                .clamp(160.0, 520.0);
-            let column = Rect::from_min_size(
-                pos2(below.left(), below.center().y - (side + caption) / 2.0),
-                vec2(side, side + caption),
-            );
-            super::fullscreen::cover(app, ui, column);
-            let lyrics_avail = lyrics_end - column.right() - gap;
-            let lyrics_width = lyrics_avail.clamp(80.0, LYRICS_BESIDE_WIDTH);
-            // Centre the block between the cover and the queue when there is
-            // room to spare; it hugs the cover on narrow windows.
-            let lyrics_x = column.right() + gap + (lyrics_avail - lyrics_width).max(0.0) / 2.0;
-            let lyrics = Rect::from_min_max(
-                pos2(lyrics_x, below.top()),
-                pos2(lyrics_x + lyrics_width, below.bottom()),
-            );
-            let mut content = arriving(ui, lyrics);
-            fullscreen_contents(app, &mut content);
+        let shown = if queue { turned } else { 1.0 - turned };
+        // The words run the window's full height; the queue starts level
+        // with the cover.
+        let top = if queue { aside.top() } else { rect.top() };
+        let place = Rect::from_min_max(pos2(left, top), pos2(left + width, rect.bottom()));
+        let mut content = arriving(ui, place);
+        content.multiply_opacity(shown);
+        if queue {
+            super::queue::fullscreen_column(app, &mut content);
         } else {
-            // The cover a tenth of the way in on the left, the words from the
-            // middle of the window, running the window's full height.
-            let side = (rect.height() * 0.57)
-                .min(rect.width() * 0.33)
-                .min(rect.height() - caption - 40.0)
-                .max(200.0);
-            let left = rect.left() + rect.width() * 0.098;
-            let column = Rect::from_min_size(
-                pos2(left, rect.center().y - (side + caption) / 2.0),
-                vec2(side, side + caption),
-            );
-            super::fullscreen::cover(app, ui, column);
-            let lyrics_x = (rect.left() + rect.width() * 0.476).max(column.right() + 48.0);
-            let lyrics_width = (rect.width() * 0.42).min(rect.right() - 64.0 - lyrics_x);
-            let lyrics = Rect::from_min_max(
-                pos2(lyrics_x, rect.top()),
-                pos2(lyrics_x + lyrics_width, rect.bottom()),
-            );
-            let mut content = arriving(ui, lyrics);
             fullscreen_contents(app, &mut content);
         }
     } else {
-        let span = Rect::from_min_max(
-            pos2(below.left(), below.top()),
-            pos2(lyrics_end, below.bottom()),
-        );
-        // Without the queue the span is the whole room, matching the stock
-        // centred cover exactly.
-        let min_side = if app.show_queue_panel { 160.0 } else { 200.0 };
-        let side = (span.height() - caption - 50.0)
-            .min(span.width() * 0.5)
-            .clamp(min_side, 560.0);
-        let column = Rect::from_center_size(span.center(), vec2(side, side + caption));
-        super::fullscreen::cover(app, ui, column);
         // Why there are no words, quietly, under the song, or that they
         // are still being fetched.
         let (heading, detail) = match &app.lyrics {
@@ -873,7 +848,12 @@ fn background(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
     // Art that fills its picture is one layer the size of the window, already
     // as dark as it ends up. The art, a veil and a gradient were three, and
     // every frame draws them all again, whatever small thing moved.
-    let (tint, veil) = backdrop_layers(image.map(|_| app.lyrics_backdrop.is_opaque()));
+    let (tint, veil) = backdrop_layers(image.map(|_| {
+        (
+            app.lyrics_backdrop.is_opaque(),
+            backdrop_art(app.lyrics_backdrop.lightness()),
+        )
+    }));
     if let (Some((texture, size)), Some(tint)) = (image, tint) {
         let uv = cover_uv(rect.size(), size);
         let tint = tint.map(Color32::from_gray);
@@ -897,30 +877,40 @@ fn background(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
 }
 
 /// How much of its light the backdrop keeps at the top of the view and at
-/// the bottom. It darkens downwards, so the words and the player bar read
-/// over any cover.
-const BACKDROP_LIGHT: [f32; 2] = [0.86, 0.8];
+/// the bottom. It darkens a little downwards.
+const BACKDROP_LIGHT: [f32; 2] = [0.96, 0.9];
 
-/// The tint of the blurred art before anything darkens it.
-const BACKDROP_ART: u8 = 180;
+/// The most the blurred art is tinted down before that, for a white cover,
+/// and the least, for one no lighter than `BACKDROP_VIVID`. A colourful
+/// cover stays nearly as bright as it is, and white words still read over a
+/// pale one.
+const BACKDROP_ART: std::ops::RangeInclusive<u8> = 140..=245;
+const BACKDROP_VIVID: f32 = 0.45;
+
+/// The tint of blurred art this light, 0 to 1.
+fn backdrop_art(lightness: f32) -> u8 {
+    let (pale, vivid) = (*BACKDROP_ART.start(), *BACKDROP_ART.end());
+    let t = ((lightness - BACKDROP_VIVID) / (1.0 - BACKDROP_VIVID)).clamp(0.0, 1.0);
+    egui::lerp(f32::from(vivid)..=f32::from(pale), t).round() as u8
+}
 
 /// What the backdrop paints, each as its shade at the top and at the bottom
 /// of the view: the tint of the blurred art, and black over the whole view.
 ///
-/// `art` is whether the art fills its whole picture, `None` while there is
-/// no art. Art that does is tinted as dark as the black would make it and
-/// needs no black: one layer the size of the window instead of two. A cover
-/// with see-through parts shows the window through them, which only the
-/// black darkens, so it keeps its own tint and the black over it. Without
-/// art the black lies over the bare window.
-fn backdrop_layers(art: Option<bool>) -> (Option<[u8; 2]>, Option<[u8; 2]>) {
+/// `art` is whether the art fills its whole picture and its tint, `None`
+/// while there is no art. Art that does is tinted as dark as the black would
+/// make it and needs no black: one layer the size of the window instead of
+/// two. A cover with see-through parts shows the window through them, which
+/// only the black darkens, so it keeps its own tint and the black over it.
+/// Without art the black lies over the bare window.
+fn backdrop_layers(art: Option<(bool, u8)>) -> (Option<[u8; 2]>, Option<[u8; 2]>) {
     let black = BACKDROP_LIGHT.map(|light| (255.0 * (1.0 - light)).round() as u8);
     match art {
-        Some(true) => {
-            let tint = |light: f32| (f32::from(BACKDROP_ART) * light).round() as u8;
+        Some((true, art)) => {
+            let tint = |light: f32| (f32::from(art) * light).round() as u8;
             (Some(BACKDROP_LIGHT.map(tint)), None)
         }
-        Some(false) => (Some([BACKDROP_ART; 2]), Some(black)),
+        Some((false, art)) => (Some([art; 2]), Some(black)),
         None => (None, Some(black)),
     }
 }
@@ -1415,7 +1405,7 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
     // white as it is sung, the others stay quiet, fainter and softer the
     // further they are from it. A line takes 300 ms to light up or fade.
     let sung = Color32::WHITE;
-    let unsung = Color32::from_white_alpha(70);
+    let unsung = Color32::from_white_alpha(100);
     ui.spacing_mut().scroll.fade.strength = 0.0;
     egui::ScrollArea::vertical()
         .id_salt(("fullscreen-lyrics-scroll", &now.uri))
@@ -1885,31 +1875,35 @@ mod tests {
         output.textures_delta.clear();
     }
 
-    /// The backdrop is one layer as dark as the three it was: the art at 180
-    /// of 255, under black at 120, under a gradient to black that reached 95
-    /// at the bottom. Without art the same black lies over the bare window.
+    /// Art that fills its picture is one layer, as dark as the art under
+    /// black would be. Without art the same black lies over the bare window.
     #[test]
-    fn the_backdrop_is_one_layer_as_dark_as_the_three_it_was() {
-        // This build keeps the backdrop brighter, nearer the cover's colours.
-        let (tint, veil) = super::backdrop_layers(Some(true));
-        let art = |light: f32| (180.0 * light).round() as u8;
-        assert_eq!(tint, Some([art(0.86), art(0.8)]));
-        assert_eq!(tint, Some([155, 144]));
+    fn the_backdrop_is_one_layer_as_dark_as_art_under_black() {
+        let (tint, veil) = super::backdrop_layers(Some((true, 200)));
+        assert_eq!(tint, Some([192, 180]));
         assert_eq!(veil, None, "art that fills its picture needs no black");
-        assert_eq!(super::backdrop_layers(None), (None, Some([36, 51])));
+        assert_eq!(super::backdrop_layers(None), (None, Some([10, 26])));
     }
 
     /// A cover with see-through parts shows the window through them, and
-    /// only black over the whole view darkens that. So it is the art at 180
-    /// under the two blacks as one, which leaves the art as dark as before.
+    /// only black over the whole view darkens that.
     #[test]
     fn a_see_through_cover_keeps_the_black_over_it() {
-        let (tint, veil) = super::backdrop_layers(Some(false));
-        assert_eq!(tint, Some([180, 180]));
-        assert_eq!(veil, Some([36, 51]));
-        let under = |veil: u8| (180.0 * (1.0 - f32::from(veil) / 255.0)).round() as u8;
-        let (whole, _) = super::backdrop_layers(Some(true));
-        assert_eq!(whole, Some([under(36), under(51)]));
+        let (tint, veil) = super::backdrop_layers(Some((false, 200)));
+        assert_eq!(tint, Some([200, 200]));
+        assert_eq!(veil, Some([10, 26]));
+        let under = |veil: u8| (200.0 * (1.0 - f32::from(veil) / 255.0)).round() as u8;
+        let (whole, _) = super::backdrop_layers(Some((true, 200)));
+        assert_eq!(whole, Some([under(10), under(26)]));
+    }
+
+    /// A colourful cover keeps its light, a pale one gives way to the words.
+    #[test]
+    fn a_pale_cover_is_dimmed_more_than_a_colourful_one() {
+        assert_eq!(super::backdrop_art(0.0), 245);
+        assert_eq!(super::backdrop_art(0.4), 245);
+        assert_eq!(super::backdrop_art(1.0), 140);
+        assert!(super::backdrop_art(0.7) < 245);
     }
 
     #[test]

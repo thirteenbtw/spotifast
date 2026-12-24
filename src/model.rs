@@ -1539,7 +1539,6 @@ pub enum Action {
     ToggleWinampOnTop,
     SetWinampTaskbar(bool),
     /// How the big window looks.
-    SetDesign(crate::settings::Design),
     /// Whether the desktop shows through the big window.
     SetSeeThrough(bool),
     /// Windows: draw Spotifast's own title bar instead of the standard one.

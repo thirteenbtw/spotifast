@@ -1,7 +1,7 @@
 //! What shows behind the big window: nothing, Windows 11's Mica, or the
 //! desktop itself, blurred where Windows 11 can blur it.
 
-use crate::settings::{Design, SEE_THROUGH_RANGE, Settings};
+use crate::settings::{Settings, TRANSPARENCY_RANGE};
 
 /// Whether this system has Mica to offer.
 pub const MICA: bool = cfg!(windows);
@@ -20,12 +20,12 @@ pub enum Backdrop {
 }
 
 impl Backdrop {
-    /// What `settings` ask for on this system. A see-through window shows
-    /// the desktop in any design, as Mica shows only the wallpaper.
+    /// What `settings` ask for on this system: Mica where there is one,
+    /// unless the desktop itself is to show.
     pub fn wanted(settings: &Settings) -> Self {
         if settings.see_through {
             Self::Desktop
-        } else if MICA && settings.design == Design::Mica {
+        } else if MICA {
             Self::Mica
         } else {
             Self::None
@@ -45,19 +45,19 @@ impl Backdrop {
             Self::Mica => Some(MICA_OPACITY),
             Self::Desktop => {
                 let through = settings
-                    .see_through_percent
-                    .clamp(*SEE_THROUGH_RANGE.start(), *SEE_THROUGH_RANGE.end());
+                    .transparency
+                    .clamp(*TRANSPARENCY_RANGE.start(), *TRANSPARENCY_RANGE.end());
                 Some(1.0 - f32::from(through) / 100.0)
             }
         }
     }
 }
 
-/// Asks Windows to paint `backdrop` behind the window `hwnd`. Before Windows
-/// 11 22H2 it refuses, and the window is see-through without a blur, or
-/// darker over nothing for Mica.
+/// Asks Windows to paint `backdrop` behind the window `hwnd`. Returns whether
+/// it does. Before Windows 11 22H2 it refuses: then the desktop shows without
+/// a blur, and what would lie over Mica has to be solid.
 #[cfg(windows)]
-pub fn apply(hwnd: isize, backdrop: Backdrop, dark: bool) {
+pub fn apply(hwnd: isize, backdrop: Backdrop, dark: bool) -> bool {
     use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::Graphics::Dwm::{
         DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
@@ -78,6 +78,7 @@ pub fn apply(hwnd: isize, backdrop: Backdrop, dark: bool) {
         if result < 0 {
             log::info!("Windows refused window attribute {attribute}: 0x{result:x}");
         }
+        result >= 0
     };
     set(DWMWA_USE_IMMERSIVE_DARK_MODE, i32::from(dark));
     set(
@@ -87,7 +88,7 @@ pub fn apply(hwnd: isize, backdrop: Backdrop, dark: bool) {
             Backdrop::Mica => DWMSBT_MAINWINDOW,
             Backdrop::Desktop => DWMSBT_TRANSIENTWINDOW,
         },
-    );
+    )
 }
 
 #[cfg(test)]
@@ -95,41 +96,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_solid_window_keeps_the_themes_ground() {
+    fn mica_is_the_ground_on_windows_only() {
         let settings = Settings::default();
         let backdrop = Backdrop::wanted(&settings);
-        assert_eq!(backdrop, Backdrop::None);
-        assert!(!backdrop.see_through());
-        assert_eq!(backdrop.opacity(&settings), None);
-    }
-
-    #[test]
-    fn see_through_shows_the_desktop_in_every_design() {
-        for design in [Design::Standard, Design::Mica, Design::Apple] {
-            let settings = Settings {
-                design,
-                see_through: true,
-                see_through_percent: 25,
-                ..Settings::default()
-            };
-            let backdrop = Backdrop::wanted(&settings);
-            assert_eq!(backdrop, Backdrop::Desktop);
-            assert_eq!(backdrop.opacity(&settings), Some(0.75));
+        if cfg!(windows) {
+            assert_eq!(backdrop, Backdrop::Mica);
+            assert_eq!(backdrop.opacity(&settings), Some(MICA_OPACITY));
+        } else {
+            assert_eq!(backdrop, Backdrop::None);
+            assert_eq!(backdrop.opacity(&settings), None);
         }
     }
 
     #[test]
-    fn mica_is_only_for_windows() {
+    fn a_see_through_window_shows_the_desktop() {
         let settings = Settings {
-            design: Design::Mica,
+            see_through: true,
+            transparency: 25,
             ..Settings::default()
         };
-        let expected = if cfg!(windows) {
-            Backdrop::Mica
-        } else {
-            Backdrop::None
-        };
-        assert_eq!(Backdrop::wanted(&settings), expected);
+        let backdrop = Backdrop::wanted(&settings);
+        assert_eq!(backdrop, Backdrop::Desktop);
+        assert_eq!(backdrop.opacity(&settings), Some(0.75));
     }
 
     /// A hand-edited file cannot make the window vanish.
@@ -137,10 +125,10 @@ mod tests {
     fn the_window_never_disappears() {
         let settings = Settings {
             see_through: true,
-            see_through_percent: 100,
+            transparency: 100,
             ..Settings::default()
         };
         let opacity = Backdrop::Desktop.opacity(&settings).unwrap();
-        assert!((opacity - 0.4).abs() < 1e-6);
+        assert!((opacity - 0.2).abs() < 1e-6);
     }
 }

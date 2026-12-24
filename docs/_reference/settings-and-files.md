@@ -411,9 +411,8 @@ main fields are:
 | `middle_click_autoscroll` | `false` | Linux only: middle-click a list to autoscroll it. Windows always autoscrolls and macOS never does |
 | `winamp_window` | `false` | The window is the mini player |
 | `winamp_show_taskbar` | `true` | Windows since 0.8.0, and Linux X11 sessions: show the mini player's taskbar button; the main window always keeps its button. Wayland and macOS ignore it |
-| `design` | `standard` | The look: `standard`, `mica` (Windows 11, tinted by the wallpaper) or `apple` (floating panels and neutral greys, as in Apple Music) |
 | `see_through` | `false` | The desktop shows through the main window, blurred on Windows 11 |
-| `see_through_percent` | `25` | How much of the desktop shows, 10 to 60 |
+| `transparency` | `80` | How much of the desktop shows, in percent, 10 to 80 |
 | `calm_visualizer` | `true` | Slow waves behind the player bar while music plays on this computer |
 | `custom_titlebar` | `false` | Windows and Linux: draw Spotifast's own title bar and window buttons instead of the desktop's |
 | `winamp_on_top` | `false` | Keep the mini player above other windows |
@@ -483,7 +482,7 @@ settings.
 `--demo-page` opens a page, such as `home`, `playlist:pl1`, or `artist:art0`,
 and `--demo-show` adds surfaces on top of it: a comma separated list of
 `queue`, `playing-next`, `devices`, `home-loading`, `audio-outputs`, `shortcuts`, `premium`, `create`, `duplicate`, `light`, `system-light`, `system-dark`,
-`focus`, `mini`, `settings-mini`, `calm`, `apple`, `see-through`, `compact`, `update`, `personal-app`, `slow-banner`, `audio-key-banner`,
+`focus`, `mini`, `settings-mini`, `calm`, `see-through`, `compact`, `update`, `personal-app`, `slow-banner`, `audio-key-banner`,
 `collection-loading`, `shuffle-selected`, `shuffle-started`, `library-list`,
 `library-list-narrow`, `library-list-wide`, `library-grid`, `library-grid-narrow`,
 `library-grid-wide`, `eq-user-presets`, `start-in-tray`, `rtl`, `player-bar-spectrum`, `player-bar-waveform`,

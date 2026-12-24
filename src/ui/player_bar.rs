@@ -39,11 +39,6 @@ const LIGHT_STRENGTH: f32 = 1.5;
 /// The gap between spectrum bars.
 const SPECTRUM_GAP: f32 = 2.0;
 
-/// The room between the window's edge and a floating bar's controls, and the
-/// roundness of its corners.
-const FLOAT_PADDING: i8 = 28;
-const FLOAT_CORNER: u8 = 38;
-
 /// Forget this bar's animation session while the sign-in screen is shown.
 pub(crate) fn end_tint_session(ctx: &egui::Context) {
     ctx.data_mut(|data| data.remove::<u64>(egui::Id::unique(TINT_SESSION_ID)));
@@ -52,45 +47,20 @@ pub(crate) fn end_tint_session(ctx: &egui::Context) {
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let fill = app.ground(eased_fill(ui.ctx(), palette.panel, app.now_playing_tint()));
-    let floating = app.floating_panels();
     egui::Panel::bottom("player-bar")
         .exact_size(theme::PLAYER_BAR_HEIGHT)
         .resizable(false)
         .show_separator_line(false)
         .frame(
             Frame::new()
-                .fill(if floating { Color32::TRANSPARENT } else { fill })
-                .inner_margin(Margin::symmetric(
-                    if floating { FLOAT_PADDING } else { 16 },
-                    0,
-                )),
+                .fill(fill)
+                .inner_margin(Margin::symmetric(16, 0)),
         )
         .show(ui, |ui| {
             let rect = ui.max_rect();
             let now = app.now_playing();
             // The whole bar, margins included, behind everything else.
-            let behind = if floating {
-                rect.expand2(vec2(f32::from(FLOAT_PADDING - super::FLOAT_GAP), -6.0))
-            } else {
-                rect.expand2(vec2(16.0, 0.0))
-            };
-            if floating {
-                let corner = egui::CornerRadius::same(FLOAT_CORNER);
-                let shadow = egui::epaint::Shadow {
-                    offset: [0, 4],
-                    blur: 18,
-                    spread: 0,
-                    color: palette.shadow.gamma_multiply(0.5),
-                };
-                ui.painter().add(shadow.as_shape(behind, corner));
-                ui.painter().rect(
-                    behind,
-                    corner,
-                    fill,
-                    egui::Stroke::new(1.0, palette.text.gamma_multiply(0.08)),
-                    egui::StrokeKind::Inside,
-                );
-            }
+            let behind = rect.expand2(vec2(16.0, 0.0));
             if calm_waves(app, ui, behind, now.as_ref()) {
                 // Slow waves need no more frames than this.
                 let rate = app
@@ -116,13 +86,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             if empty.as_ref().is_some_and(egui::Response::clicked) {
                 app.actions.push(Action::CyclePlayerBarVis);
             }
-            if !floating {
-                ui.painter().hline(
-                    rect.x_range(),
-                    rect.top() + 0.5,
-                    egui::Stroke::new(1.0, palette.outline),
-                );
-            }
+            ui.painter().hline(
+                rect.x_range(),
+                rect.top() + 0.5,
+                egui::Stroke::new(1.0, palette.outline),
+            );
             let width = rect.width();
             let side = (width * 0.3).clamp(200.0, 420.0);
             let cy = rect.center().y;
@@ -630,7 +598,7 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
         "player-bar",
         app.small_art(now, cover_rect.width()),
         cover_rect,
-        app.cover_radius(6.0),
+        6.0,
     );
     let song = app.now_playing_item();
     let drag_sense = if song.is_some() {
@@ -960,9 +928,6 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
         )
     };
     let hidden = ui.opacity() == 0.0;
-    // Apple Music's transport is bare white glyphs, without a disc.
-    let plain = app.floating_panels();
-    let side_color = if plain && enabled { palette.text } else { dim };
 
     let shuffle_color = if shuffle { palette.accent } else { dim };
     let smart = app.shuffle_mode() == ShuffleMode::Smart;
@@ -1008,13 +973,9 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
         ui,
         id,
         slot(widths[1]),
-        if plain {
-            Icon::RewindFilled
-        } else {
-            Icon::SkipBackFilled
-        },
-        if plain { 22.0 } else { 18.0 },
-        side_color,
+        Icon::SkipBackFilled,
+        18.0,
+        dim,
         palette.text,
         hidden,
         &gettext(app.locale, "Previous"),
@@ -1030,12 +991,8 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
         theme::circle_spinner(
             &mut cell,
             36.0,
-            if plain {
-                Color32::TRANSPARENT
-            } else {
-                palette.text
-            },
-            if plain { palette.text } else { palette.window },
+            palette.text,
+            palette.window,
             &gettext(app.locale, "Loading…"),
         );
     } else {
@@ -1046,37 +1003,23 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
         };
         let hover = palette.text_hover();
         let id = transport_id(ui, "play");
-        let label = if playing {
-            gettext(app.locale, "Pause")
-        } else {
-            gettext(app.locale, "Play")
-        };
-        let button = if plain {
-            theme::icon_button_in_cell(
-                ui,
-                id,
-                disc,
-                icon,
-                28.0,
-                palette.text,
-                hover,
-                hidden,
-                &label,
-            )
-        } else {
-            theme::circle_button_in_cell(
-                ui,
-                id,
-                disc,
-                icon,
-                36.0,
-                palette.text,
-                hover,
-                palette.window,
-                &label,
-            )
-        };
-        if button.clicked() {
+        if theme::circle_button_in_cell(
+            ui,
+            id,
+            disc,
+            icon,
+            36.0,
+            palette.text,
+            hover,
+            palette.window,
+            &if playing {
+                gettext(app.locale, "Pause")
+            } else {
+                gettext(app.locale, "Play")
+            },
+        )
+        .clicked()
+        {
             app.actions.push(Action::TogglePlay);
         }
     }
@@ -1086,13 +1029,9 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
         ui,
         id,
         slot(widths[3]),
-        if plain {
-            Icon::FastForwardFilled
-        } else {
-            Icon::SkipForwardFilled
-        },
-        if plain { 22.0 } else { 18.0 },
-        side_color,
+        Icon::SkipForwardFilled,
+        18.0,
+        dim,
         palette.text,
         hidden,
         &gettext(app.locale, "Next"),

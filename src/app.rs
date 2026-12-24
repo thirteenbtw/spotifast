@@ -21,7 +21,7 @@ use crate::model::QueueTab;
 use crate::model::*;
 use crate::paths::AppDirs;
 use crate::player::{EngineConfig, LoadSpec, LocalState, Playback, PlayerCommand, RepeatMode};
-use crate::settings::{CachedRootlist, Design, SessionState, Settings, ThemeChoice};
+use crate::settings::{CachedRootlist, SessionState, Settings, ThemeChoice};
 use crate::single_instance::ControlCommand;
 use crate::theme::{self, Palette};
 use crate::util;
@@ -1072,6 +1072,8 @@ pub struct App {
     /// Requested shuffle mode, applied to every context until changed.
     shuffle_wanted: bool,
     smart: smart_shuffle::SmartShuffle,
+    /// Windows would not paint Mica behind the big window.
+    pub mica_refused: bool,
     /// The repeat mode saved by the last run, which the first local load
     /// starts with: the engine starts at off.
     repeat_wanted: RepeatMode,
@@ -1816,6 +1818,7 @@ impl App {
             local_files: None,
             shuffle_wanted: session.shuffle_on,
             smart: smart_shuffle::SmartShuffle::new(session.smart_shuffle),
+            mica_refused: false,
             repeat_wanted: RepeatMode::from_api(&session.repeat),
             shuffle_set_at: None,
             unavailable_at: Vec::new(),
@@ -6160,41 +6163,31 @@ impl App {
         }
     }
 
-    /// Whether the big window has Apple Music's floating panels.
-    /// How round a cover's corners are where the standard look gives them
-    /// `standard` points.
-    pub fn cover_radius(&self, standard: f32) -> f32 {
-        if self.floating_panels() {
-            standard * 1.8
-        } else {
-            standard
-        }
-    }
-
-    pub fn floating_panels(&self) -> bool {
-        self.settings.design == Design::Apple
-    }
-
     /// What the system paints behind the big window.
     pub fn backdrop(&self) -> crate::backdrop::Backdrop {
         crate::backdrop::Backdrop::wanted(&self.settings)
     }
 
     /// `color` as the ground of the big window or one of its panels: as solid
-    /// as the design leaves it, so what is behind the window shows through.
+    /// as its backdrop asks, so what is behind the window shows through.
     pub fn ground(&self, color: Color32) -> Color32 {
-        match self.backdrop().opacity(&self.settings) {
+        let backdrop = self.backdrop();
+        if self.mica_refused && backdrop == crate::backdrop::Backdrop::Mica {
+            return color;
+        }
+        match backdrop.opacity(&self.settings) {
             Some(opacity) => color.gamma_multiply(opacity),
             None => color,
         }
     }
 
-    /// Changes the big window's look. Whether a window can be see-through is
-    /// fixed at its creation, so a change of that replaces the native window,
-    /// keeping the page and playback.
-    fn change_look(&mut self, ctx: &egui::Context, change: impl FnOnce(&mut Settings)) {
+    /// Lets the desktop show through the big window or not. Whether a window
+    /// can be see-through is fixed at its creation. Over Mica it always can;
+    /// elsewhere the change replaces the native window, keeping the page and
+    /// playback.
+    fn set_see_through(&mut self, ctx: &egui::Context, on: bool) {
         let before = self.backdrop().see_through();
-        change(&mut self.settings);
+        self.settings.see_through = on;
         self.mark_settings_dirty();
         if self.backdrop().see_through() != before && !self.settings.winamp_window {
             self.switch_intent = true;
@@ -6222,9 +6215,7 @@ impl App {
         }
         let dark = ctx.theme() == egui::Theme::Dark;
         let palette = self.custom_palette(dark).unwrap_or_else(|| {
-            if self.settings.design == Design::Apple {
-                Palette::apple(dark)
-            } else if dark {
+            if dark {
                 Palette::dark()
             } else {
                 Palette::light()
@@ -16218,12 +16209,7 @@ impl App {
                     self.push_winamp_level(ctx);
                 }
             }
-            Action::SetDesign(design) => {
-                self.change_look(ctx, |settings| settings.design = design);
-            }
-            Action::SetSeeThrough(on) => {
-                self.change_look(ctx, |settings| settings.see_through = on);
-            }
+            Action::SetSeeThrough(on) => self.set_see_through(ctx, on),
             Action::SetCustomTitlebar(custom) => {
                 if self.settings.custom_titlebar != custom {
                     self.settings.custom_titlebar = custom;
@@ -19951,8 +19937,8 @@ mod tests {
             (stored_width(&ctx) - 360.0).abs() < 1.0,
             "the panel draws at the default width"
         );
-        // A fullscreen drag narrows the shared width while the side panel
-        // is hidden, so egui still remembers the old width here.
+        // The shared width narrows while the side panel is hidden, so egui
+        // still remembers the old width here.
         app.settings.queue_width = 300.0;
         panel(&mut app, &ctx);
         assert!(
@@ -19964,13 +19950,12 @@ mod tests {
             "the returning panel draws at the narrowed width"
         );
         // Below the side panel minimum the panel still draws at its own
-        // minimum, but the remembered width stays at the column floor, so
-        // reopening fullscreen shows the narrowed column again.
-        app.settings.queue_width = crate::ui::queue::FULLSCREEN_COLUMN_MIN;
+        // minimum, but the remembered width stays as it was saved.
+        app.settings.queue_width = 240.0;
         panel(&mut app, &ctx);
         assert!(
-            (app.settings.queue_width - crate::ui::queue::FULLSCREEN_COLUMN_MIN).abs() < 1.0,
-            "the returning panel keeps the floor width"
+            (app.settings.queue_width - 240.0).abs() < 1.0,
+            "the returning panel keeps the saved width"
         );
         assert!(
             (stored_width(&ctx) - crate::theme::SIDE_PANEL_MIN_WIDTH).abs() < 1.0,
@@ -20046,26 +20031,6 @@ mod tests {
             "fullscreen requests the new track's lyrics"
         );
         app.backend.shutdown();
-    }
-
-    /// The fullscreen drag starts from the drawn column width: with 500
-    /// saved, the column draws 380, and a 10-point inward drag narrows
-    /// it at once instead of being swallowed by the clamp.
-    #[test]
-    fn fullscreen_column_drag_starts_from_the_drawn_width() {
-        use crate::ui::queue::{
-            FULLSCREEN_COLUMN_MAX, FULLSCREEN_COLUMN_MIN, fullscreen_column_drag_width,
-        };
-        assert_eq!(fullscreen_column_drag_width(500.0, 10.0), 370.0);
-        assert_eq!(
-            fullscreen_column_drag_width(500.0, -10.0),
-            FULLSCREEN_COLUMN_MAX
-        );
-        assert_eq!(fullscreen_column_drag_width(300.0, 10.0), 290.0);
-        assert_eq!(
-            fullscreen_column_drag_width(FULLSCREEN_COLUMN_MIN, 10.0),
-            FULLSCREEN_COLUMN_MIN
-        );
     }
 
     #[test]
@@ -23006,28 +22971,27 @@ mod tests {
         }
     }
 
-    /// Apple Music's look is only drawing, so it changes in place. Whether a
-    /// window can be see-through is fixed when it opens, so that replaces the
-    /// native window and keeps playing.
+    /// Whether a window can be see-through is fixed when it opens. Mica needs
+    /// that too, so on Windows the choice changes in place; elsewhere it
+    /// replaces the native window and keeps playing.
     #[test]
-    fn only_a_see_through_window_needs_a_new_one() {
+    fn a_see_through_window_replaces_only_a_solid_one() {
         let ctx = egui::Context::default();
         let mut app = test_app("window-look");
-        app.apply(Action::SetDesign(Design::Apple), &ctx);
-        assert!(app.floating_panels());
-        assert!(!app.switch_intent);
-        app.apply_theme(&ctx);
-        assert_eq!(app.palette, Palette::apple(app.palette.dark));
-        assert_eq!(app.ground(Color32::WHITE), Color32::WHITE);
-
+        for on in [true, false] {
+            app.apply(Action::SetSeeThrough(on), &ctx);
+            assert_eq!(std::mem::take(&mut app.switch_intent), !cfg!(windows));
+        }
         app.apply(Action::SetSeeThrough(true), &ctx);
-        assert!(std::mem::take(&mut app.switch_intent));
         assert!(app.ground(Color32::WHITE).a() < 255);
+    }
 
-        app.apply(Action::SetDesign(Design::Standard), &ctx);
-        assert!(!app.switch_intent, "still see-through");
-        app.apply(Action::SetSeeThrough(false), &ctx);
-        assert!(app.switch_intent);
+    /// Without Mica behind them the panels must not let nothing show through.
+    #[test]
+    fn a_refused_mica_leaves_the_window_solid() {
+        let mut app = test_app("window-mica");
+        app.mica_refused = true;
+        assert_eq!(app.ground(Color32::WHITE), Color32::WHITE);
     }
 
     #[test]
