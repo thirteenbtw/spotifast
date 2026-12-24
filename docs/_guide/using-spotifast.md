@@ -214,6 +214,9 @@ filtering and sorting stay visible. Spotifast finishes saving your edits before
 loading changes from Spotify. If loading fails, your songs stay visible and
 you can choose **Retry**.
 
+An open playlist also picks up changes by itself after a few
+minutes, such as Release Radar's new songs.
+
 A podcast's **…** menu has the same **Refresh**. It asks Spotify for the
 podcast again instead of reusing the episodes loaded earlier, so new
 episodes appear without restarting Spotifast. The episodes already shown
@@ -288,8 +291,10 @@ this playlist**. On macOS, both `Delete` and `Fn+Delete` work. Text fields,
 dialogs and open menus keep Delete from acting on the list.
 
 Press and hold the player bar's volume slider to update local volume without
-moving the pointer. Spotifast's own Soloist follows a drag as you go; other
-remote volume is sent on release. Both keep your chosen
+moving the pointer. Spotifast's own Soloist and a Sonos follow a drag as you
+go. A long drag on a Sonos pauses live updates to stay within Spotify's
+limits. Releasing the slider sends the final level. Other remote devices
+receive the volume on release. Spotifast keeps your chosen
 level while Spotify updates, including during rate limits. Fresh updates
 can confirm the level or show a change made on another device. Some speakers,
 Sonos among them, report the old level for a few seconds after a change, so
@@ -348,6 +353,11 @@ Winamp skins do not yet have equivalent accessibility coverage.
 
 On macOS, `Cmd` replaces `Ctrl`. A focused text field keeps its usual keys
 for its own text.
+
+In the built-in player, **Previous** restarts the current song when there
+is no earlier song in the play order. This works with Shuffle on too. On
+a restored, paused playlist, **Previous** at the first song returns it to
+0:00 and leaves it paused.
 
 Repeat cycles through off, the whole list, and one song. As in Spotify's own
 apps, choosing another song while one song repeats (Next, Previous, or playing
@@ -429,7 +439,7 @@ previous installation. Updates keep your settings and sign-ins. On macOS,
 move Spotifast to Applications before updating it.
 
 Package-managed installations update through their package manager,
-including Homebrew, Flatpak, apt, dnf, pacman, Nix, and Cargo. They still
+including Homebrew, Flatpak, apt, dnf, zypper, pacman, Nix, and Cargo. They still
 show the green update button when a new release is out, once Spotifast has
 checked the release's signature. Its window says how this copy was
 installed and shows the command that updates it, with a **Copy** button;
@@ -439,9 +449,8 @@ Spotifast never runs it for you:
 | --- | --- |
 | AUR | `yay -Syu` (or `paru -Syu`) with the package you installed, such as `spotifast-bin` |
 | Homebrew | `brew upgrade --cask spotifast` |
-| Fedora COPR | `sudo dnf upgrade --refresh spotifast` |
-| The release's RPM package | `sudo dnf install` with the new package's address |
-| The release's DEB package | `sudo apt install` with the new package, after **Download from GitHub** |
+| Spotifast's package repository | `sudo apt update && sudo apt install --only-upgrade spotifast`, `sudo dnf upgrade --refresh spotifast` or `sudo zypper refresh && sudo zypper update spotifast` |
+| A downloaded DEB or RPM package, or the retired Fedora COPR | `curl -fsSL https://spotifast.rocks/install \| sh`, which adds the package repository and updates Spotifast from it |
 | The release's Flatpak | `flatpak install --user` with the new bundle, after **Download from GitHub** |
 | Nix profile | `nix profile upgrade` with its element |
 | Cargo | `cargo install` with the crate, or with its repository address |
@@ -528,7 +537,8 @@ Appearance** sets how often it and the mini player's analyser draw: 30, 60
 which follows the display. They draw at half that rate while Spotifast's
 window is out of focus, at most 30 frames a second while the system saves
 energy, and not at all while nobody can see the window: minimised, in the
-tray, with the display off or the screen locked. MilkDrop has its own frame
+tray, with the display off or the screen locked. Toasts fade at the same
+rate, and ask for no frames between their fades. MilkDrop has its own frame
 rate. Disable **Click player bar to change
 visualizer** in **Settings > Appearance** to prevent accidental changes.
 
@@ -775,9 +785,10 @@ of songs Spotify picks to go with it, without starting playback. Playlist,
 album, and artist menus have **Go to playlist radio**, **Go to album radio**,
 and **Go to artist radio**.
 
-A song radio starts its list with the song it is based on, once, followed by
-the rest of Spotify's mix in its order. Shuffle still decides what plays
-first. If Spotify will not provide the seed song, the radio leaves it out.
+A song radio puts the song you chose first, then keeps Spotify's order.
+For example, a 50-song mix includes that song in its 50. If Spotify
+cannot play it, the full mix remains. A mix with just one other song
+keeps both songs. Shuffle still decides what plays first.
 
 Spotify mixes a radio afresh each time it is asked, so the page keeps the
 songs it shows: **Play**, **Shuffle**, and a double-clicked row play those
