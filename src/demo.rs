@@ -6878,6 +6878,46 @@ mod tests {
         lyrics.lines[line].text.clone()
     }
 
+    /// Apple Music's page head stands in the middle, with a pill for Play and
+    /// one for Shuffle that do what the round buttons do.
+    #[test]
+    fn the_apple_look_centres_a_playlist_over_its_pills() {
+        let (ctx, mut app) = accessible_app("apple-playlist");
+        apply_flags(&mut app, Some("playlist:pl1"), Some("apple"));
+        let view = |app: &mut App, ui: &mut egui::Ui| {
+            crate::ui::collection::playlist(app, ui, "pl1");
+        };
+        let size = egui::vec2(1000.0, 900.0);
+        for _ in 0..3 {
+            view_frame_sized(&ctx, &mut app, vec![], view, size);
+        }
+        let painted = view_frame_sized(&ctx, &mut app, vec![], view, size);
+        let title = sidebar_text(&painted, "Late night focus");
+        assert!((title.center().x - 500.0).abs() < 12.0, "{title:?}");
+        // The demo plays this playlist, so Play is Pause.
+        let play = sidebar_text(&painted, "Pause");
+        let shuffle = sidebar_text(&painted, "Shuffle");
+        assert!(title.bottom() < play.top() && play.right() < shuffle.left());
+        assert!((play.center().y - shuffle.center().y).abs() < 1.0);
+
+        for (at, name) in [(play, "pause"), (shuffle, "shuffle")] {
+            app.actions.clear();
+            view_frame_sized(
+                &ctx,
+                &mut app,
+                pointer_click(at.center(), egui::PointerButton::Primary),
+                view,
+                size,
+            );
+            let done = match name {
+                "pause" => matches!(app.actions.as_slice(), [Action::TogglePlay]),
+                _ => !app.actions.is_empty(),
+            };
+            assert!(done, "{name}: {:?}", app.actions);
+        }
+        app.backend.shutdown();
+    }
+
     /// The calm waves draw and ask for frames only while the song plays on
     /// this computer and they are turned on.
     #[cfg(feature = "demo")]

@@ -286,7 +286,7 @@ where
 
 /// The space round a floating panel and the roundness of its corners.
 pub(crate) const FLOAT_GAP: i8 = 8;
-pub(crate) const FLOAT_RADIUS: u8 = 14;
+pub(crate) const FLOAT_RADIUS: u8 = 20;
 
 /// The frame of a panel at the window's left or right edge: flush with it, or
 /// floating inside it.

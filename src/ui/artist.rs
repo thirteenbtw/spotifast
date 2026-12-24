@@ -9,7 +9,7 @@ use crate::model::{Action, DiscographyFilter, Loadable, Page, RowContext};
 use crate::theme::{self, Icon};
 use crate::util;
 
-use super::collection::{Hero, HeroArt, hero, hero_images};
+use super::collection::{Hero, HeroArt, hero, hero_buttons, hero_images, hero_play};
 use super::widgets::{self, TrackRow};
 
 /// Draws the artist page and keeps discography loading placeholders in place.
@@ -613,27 +613,9 @@ fn artist_actions(app: &mut App, ui: &mut egui::Ui, artist: &Artist) {
     let palette = app.palette;
     let locale = app.locale;
     let following = app.is_saved(&artist.uri).unwrap_or(false);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 18.0;
-        if app.play_pending(&artist.uri) {
-            theme::circle_spinner(
-                ui,
-                56.0,
-                palette.accent,
-                palette.on_accent,
-                &gettext(locale, "Starting…"),
-            );
-        } else if theme::circle_button(
-            ui,
-            Icon::PlayFilled,
-            56.0,
-            palette.accent,
-            palette.accent_hover,
-            palette.on_accent,
-            &gettext(locale, "Play"),
-        )
-        .clicked()
-        {
+    hero_buttons(app, ui, |app, ui| {
+        let pending = app.play_pending(&artist.uri);
+        if hero_play(app, ui, pending, &gettext(locale, "Play")) {
             app.actions.push(Action::PlayContext {
                 uri: artist.uri.clone(),
                 offset_uri: None,

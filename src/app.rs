@@ -6161,6 +6161,16 @@ impl App {
     }
 
     /// Whether the big window has Apple Music's floating panels.
+    /// How round a cover's corners are where the standard look gives them
+    /// `standard` points.
+    pub fn cover_radius(&self, standard: f32) -> f32 {
+        if self.floating_panels() {
+            standard * 1.8
+        } else {
+            standard
+        }
+    }
+
     pub fn floating_panels(&self) -> bool {
         self.settings.design == Design::Apple
     }

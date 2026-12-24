@@ -42,7 +42,7 @@ const SPECTRUM_GAP: f32 = 2.0;
 /// The room between the window's edge and a floating bar's controls, and the
 /// roundness of its corners.
 const FLOAT_PADDING: i8 = 28;
-const FLOAT_CORNER: u8 = 20;
+const FLOAT_CORNER: u8 = 38;
 
 /// Forget this bar's animation session while the sign-in screen is shown.
 pub(crate) fn end_tint_session(ctx: &egui::Context) {
@@ -630,7 +630,7 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
         "player-bar",
         app.small_art(now, cover_rect.width()),
         cover_rect,
-        6.0,
+        app.cover_radius(6.0),
     );
     let song = app.now_playing_item();
     let drag_sense = if song.is_some() {
@@ -960,6 +960,9 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
         )
     };
     let hidden = ui.opacity() == 0.0;
+    // Apple Music's transport is bare white glyphs, without a disc.
+    let plain = app.floating_panels();
+    let side_color = if plain && enabled { palette.text } else { dim };
 
     let shuffle_color = if shuffle { palette.accent } else { dim };
     let smart = app.shuffle_mode() == ShuffleMode::Smart;
@@ -1005,9 +1008,13 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
         ui,
         id,
         slot(widths[1]),
-        Icon::SkipBackFilled,
-        18.0,
-        dim,
+        if plain {
+            Icon::RewindFilled
+        } else {
+            Icon::SkipBackFilled
+        },
+        if plain { 22.0 } else { 18.0 },
+        side_color,
         palette.text,
         hidden,
         &gettext(app.locale, "Previous"),
@@ -1023,8 +1030,12 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
         theme::circle_spinner(
             &mut cell,
             36.0,
-            palette.text,
-            palette.window,
+            if plain {
+                Color32::TRANSPARENT
+            } else {
+                palette.text
+            },
+            if plain { palette.text } else { palette.window },
             &gettext(app.locale, "Loading…"),
         );
     } else {
@@ -1035,23 +1046,37 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
         };
         let hover = palette.text_hover();
         let id = transport_id(ui, "play");
-        if theme::circle_button_in_cell(
-            ui,
-            id,
-            disc,
-            icon,
-            36.0,
-            palette.text,
-            hover,
-            palette.window,
-            &if playing {
-                gettext(app.locale, "Pause")
-            } else {
-                gettext(app.locale, "Play")
-            },
-        )
-        .clicked()
-        {
+        let label = if playing {
+            gettext(app.locale, "Pause")
+        } else {
+            gettext(app.locale, "Play")
+        };
+        let button = if plain {
+            theme::icon_button_in_cell(
+                ui,
+                id,
+                disc,
+                icon,
+                28.0,
+                palette.text,
+                hover,
+                hidden,
+                &label,
+            )
+        } else {
+            theme::circle_button_in_cell(
+                ui,
+                id,
+                disc,
+                icon,
+                36.0,
+                palette.text,
+                hover,
+                palette.window,
+                &label,
+            )
+        };
+        if button.clicked() {
             app.actions.push(Action::TogglePlay);
         }
     }
@@ -1061,9 +1086,13 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region:
         ui,
         id,
         slot(widths[3]),
-        Icon::SkipForwardFilled,
-        18.0,
-        dim,
+        if plain {
+            Icon::FastForwardFilled
+        } else {
+            Icon::SkipForwardFilled
+        },
+        if plain { 22.0 } else { 18.0 },
+        side_color,
         palette.text,
         hidden,
         &gettext(app.locale, "Next"),

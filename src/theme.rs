@@ -89,19 +89,19 @@ impl Palette {
     pub fn apple(dark: bool) -> Self {
         if dark {
             Self {
-                window: Color32::from_rgb(0x1c, 0x1c, 0x1e),
-                panel: Color32::from_rgb(0x28, 0x28, 0x2b),
-                surface: Color32::from_rgb(0x30, 0x30, 0x33),
-                surface_hover: Color32::from_rgb(0x3a, 0x3a, 0x3d),
-                surface_active: Color32::from_rgb(0x46, 0x46, 0x4a),
-                outline: Color32::from_rgb(0x3a, 0x3a, 0x3d),
-                text: Color32::from_rgb(0xf5, 0xf5, 0xf7),
-                secondary: Color32::from_rgb(0xae, 0xae, 0xb4),
-                dim: Color32::from_rgb(0x7c, 0x7c, 0x82),
-                accent: Color32::from_rgb(0xfa, 0x58, 0x6a),
-                accent_hover: Color32::from_rgb(0xff, 0x75, 0x84),
+                window: Color32::BLACK,
+                panel: Color32::from_rgb(0x14, 0x14, 0x16),
+                surface: Color32::from_rgb(0x1f, 0x1f, 0x22),
+                surface_hover: Color32::from_rgb(0x2a, 0x2a, 0x2d),
+                surface_active: Color32::from_rgb(0x38, 0x38, 0x3c),
+                outline: Color32::from_rgb(0x2a, 0x2a, 0x2d),
+                text: Color32::WHITE,
+                secondary: Color32::from_rgb(0x9d, 0x9d, 0xa3),
+                dim: Color32::from_rgb(0x78, 0x78, 0x7e),
+                accent: Color32::from_rgb(0xfc, 0x3c, 0x55),
+                accent_hover: Color32::from_rgb(0xff, 0x62, 0x76),
                 on_accent: Color32::WHITE,
-                overlay: Color32::from_rgb(0x2f, 0x2f, 0x32),
+                overlay: Color32::from_rgb(0x1f, 0x1f, 0x22),
                 ..Self::dark()
             }
         } else {
@@ -655,6 +655,8 @@ fastframe_icons::icons! {
         Shuffle => "shuffle",
         ShuffleSmart => "shuffle-smart",
         SkipBack => "skip-back",
+        FastForwardFilled => "fast-forward-filled",
+        RewindFilled => "rewind-filled",
         SkipBackFilled => "skip-back-filled",
         SkipForward => "skip-forward",
         SkipForwardFilled => "skip-forward-filled",
@@ -947,6 +949,72 @@ pub fn circle_button_in_cell(
     paint_circle_button(
         ui, rect, response, icon, diameter, fill, fill_hover, icon_color, tooltip,
     )
+}
+
+/// A pill with an icon and a word, as wide as `width`: filled with `text` when
+/// `strong`, otherwise a quiet surface with a hairline round it.
+pub fn wide_pill(
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    icon: Icon,
+    label: &str,
+    width: f32,
+    strong: bool,
+    tint: Option<Color32>,
+) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 42.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
+    if ui.is_rect_visible(rect) {
+        let hovered = response.hovered();
+        let (fill, ink) = if strong {
+            (
+                if hovered {
+                    palette.text.gamma_multiply(0.86)
+                } else {
+                    palette.text
+                },
+                palette.window,
+            )
+        } else {
+            (
+                if hovered {
+                    palette.surface_hover
+                } else {
+                    palette.surface
+                },
+                tint.unwrap_or(palette.text),
+            )
+        };
+        let corner = egui::CornerRadius::same(21);
+        ui.painter().rect_filled(rect, corner, fill);
+        if !strong {
+            ui.painter().rect_stroke(
+                rect,
+                corner,
+                egui::Stroke::new(1.0, palette.text.gamma_multiply(0.08)),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let size = 16.0;
+        let gap = 9.0;
+        let galley = crate::bidi::layout_line(ui.painter(), label, semibold(15.0), ink);
+        let room = (width - 24.0).max(0.0);
+        let total = (size + gap + galley.size().x).min(room);
+        let left = rect.center().x - total / 2.0;
+        icon.image(ink, size).paint_at(
+            ui,
+            Rect::from_center_size(
+                egui::pos2(left + size / 2.0, rect.center().y),
+                Vec2::splat(size),
+            ),
+        );
+        let text = egui::pos2(left + size + gap, rect.center().y - galley.size().y / 2.0);
+        ui.painter()
+            .with_clip_rect(rect.shrink2(Vec2::new(12.0, 0.0)))
+            .galley(text, galley, ink);
+    }
+    focus_ring(ui, &response);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// Names and paints a circle button at `rect`, sensed by `response`.

@@ -199,7 +199,7 @@ pub(super) fn cover(app: &mut App, ui: &mut egui::Ui, column: Rect) {
     } else {
         place
     };
-    let radius = 6.0 + 4.0 * arrived;
+    let radius = 6.0 + if app.floating_panels() { 8.0 } else { 4.0 } * arrived;
     ui.painter().add(
         egui::epaint::Shadow {
             offset: [0, 18],
@@ -223,6 +223,10 @@ pub(super) fn cover(app: &mut App, ui: &mut egui::Ui, column: Rect) {
     let rise = (1.0 - rest) * 24.0;
     ui.scope(|ui| {
         ui.multiply_opacity(rest);
+        if app.floating_panels() {
+            now_playing(app, ui, column, place, rise, &now);
+            return;
+        }
         // The controls are always there for the keyboard and screen
         // readers; they show only once the pointer is over the cover.
         cover_controls(app, ui, place, &now);
@@ -254,6 +258,214 @@ pub(super) fn cover(app: &mut App, ui: &mut egui::Ui, column: Rect) {
             .truncate(),
         );
     });
+}
+
+/// Apple Music's player under the cover: the song and its artists at the left
+/// with the heart and Close beside them, the seek bar with its times beneath,
+/// the transport in bare white glyphs and the volume between two speakers.
+fn now_playing(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    column: Rect,
+    cover: Rect,
+    rise: f32,
+    now: &crate::app::NowPlaying,
+) {
+    let ctx = ui.ctx().clone();
+    let id = egui::Id::unique("fullscreen-now-playing");
+    let locale = app.locale;
+    let white = Color32::WHITE;
+    let quiet = Color32::from_white_alpha(150);
+    let top = cover.bottom() + rise;
+
+    // The heart, the lyrics switch and Close, each on its own frosted disc.
+    let disc = 15.0;
+    let row = top + 38.0;
+    let mut x = column.right() - disc;
+    let mut on_disc = |ui: &egui::Ui, name: &str, icon: Icon, lit: bool, tooltip: &str| {
+        let centre = pos2(x, row);
+        x -= disc * 2.0 + 8.0;
+        ui.painter().circle_filled(
+            centre,
+            disc,
+            Color32::from_white_alpha(if lit { 80 } else { 34 }),
+        );
+        glyph_button(ui, id.with(name), icon, centre, 15.0, white, 1.0, tooltip).clicked()
+    };
+    if on_disc(
+        ui,
+        "close",
+        Icon::X,
+        false,
+        &gettext(locale, "Leave full screen (Esc)"),
+    ) {
+        app.actions.push(Action::SetLyricsFullscreen(false));
+    }
+    let hidden = lyrics_hidden(&ctx);
+    if on_disc(
+        ui,
+        "lyrics",
+        Icon::MessageSquareText,
+        !hidden,
+        &gettext(locale, if hidden { "Show lyrics" } else { "Hide lyrics" }),
+    ) {
+        toggle_lyrics(&ctx);
+    }
+    if !now.is_episode {
+        let saved = app.is_saved(&now.uri).unwrap_or(false);
+        let (icon, tooltip) = if saved {
+            (Icon::HeartFilled, "Remove from Liked Songs")
+        } else {
+            (Icon::Heart, "Save to Liked Songs")
+        };
+        if on_disc(ui, "heart", icon, saved, &gettext(locale, tooltip)) {
+            app.actions.push(Action::ToggleSaved(now.uri.clone()));
+        }
+    }
+
+    let words = Rect::from_min_max(
+        pos2(column.left(), top + 14.0),
+        pos2((x + disc).max(column.left() + 40.0), top + 66.0),
+    );
+    let mut text = ui.new_child(
+        UiBuilder::new()
+            .max_rect(words)
+            .layout(Layout::top_down(Align::Min)),
+    );
+    text.spacing_mut().item_spacing.y = 2.0;
+    for (line, font, color) in [
+        (&now.title, theme::bold(20.0), white),
+        (
+            &now.subtitle,
+            theme::regular(17.0),
+            Color32::from_white_alpha(170),
+        ),
+    ] {
+        text.add(egui::Label::new(egui::RichText::new(line).font(font).color(color)).truncate());
+    }
+
+    // The seek bar, with the time gone and the time left under its ends.
+    let duration = now.duration_ms;
+    let bar = Rect::from_min_size(pos2(column.left(), top + 80.0), vec2(column.width(), 6.0));
+    let position = seek(app, ui, bar, now);
+    for (at, align, time) in [
+        (
+            bar.left(),
+            egui::Align2::LEFT_TOP,
+            crate::util::format_duration_ms(position),
+        ),
+        (
+            bar.right(),
+            egui::Align2::RIGHT_TOP,
+            format!(
+                "-{}",
+                crate::util::format_duration_ms(duration.saturating_sub(position))
+            ),
+        ),
+    ] {
+        ui.painter().text(
+            pos2(at, bar.bottom() + 6.0),
+            align,
+            time,
+            theme::medium(11.5),
+            quiet,
+        );
+    }
+
+    // The transport.
+    let y = top + 132.0;
+    let centre = column.center().x;
+    let step = (column.width() * 0.2).clamp(36.0, 84.0);
+    let smart = app.shuffle_mode() == ShuffleMode::Smart;
+    let (repeat_icon, repeat_on) = match now.repeat {
+        RepeatMode::Off => (Icon::Repeat, false),
+        RepeatMode::Context => (Icon::Repeat, true),
+        RepeatMode::Track => (Icon::Repeat1, true),
+    };
+    let lit = |on: bool| if on { white } else { quiet };
+    for (name, place, size, icon, color, tooltip, action) in [
+        (
+            "shuffle",
+            -2.0,
+            18.0,
+            if smart {
+                Icon::ShuffleSmart
+            } else {
+                Icon::Shuffle
+            },
+            lit(now.shuffle),
+            if smart { "Smart Shuffle" } else { "Shuffle" },
+            Action::CycleShuffle,
+        ),
+        (
+            "previous",
+            -1.0,
+            30.0,
+            Icon::RewindFilled,
+            white,
+            "Previous",
+            Action::Previous,
+        ),
+        (
+            "play",
+            0.0,
+            38.0,
+            if now.playing {
+                Icon::PauseFilled
+            } else {
+                Icon::PlayFilled
+            },
+            white,
+            if now.playing { "Pause" } else { "Play" },
+            Action::TogglePlay,
+        ),
+        (
+            "next",
+            1.0,
+            30.0,
+            Icon::FastForwardFilled,
+            white,
+            "Next",
+            Action::Next,
+        ),
+        (
+            "repeat",
+            2.0,
+            18.0,
+            repeat_icon,
+            lit(repeat_on),
+            "Repeat",
+            Action::CycleRepeat,
+        ),
+    ] {
+        if glyph_button(
+            ui,
+            id.with(name),
+            icon,
+            pos2(centre + place * step, y),
+            size,
+            color,
+            1.0,
+            &gettext(locale, tooltip),
+        )
+        .clicked()
+        {
+            app.actions.push(action);
+        }
+    }
+
+    if now.can_set_volume && !app.soloist_waiting() {
+        let y = top + 176.0;
+        let bar = Rect::from_min_max(
+            pos2(column.left() + 28.0, y - 3.0),
+            pos2(column.right() - 28.0, y + 3.0),
+        );
+        volume_bar(app, ui, bar, now);
+        Icon::Volume2.image(quiet, 16.0).paint_at(
+            ui,
+            Rect::from_center_size(pos2(column.right() - 8.0, y), Vec2::splat(16.0)),
+        );
+    }
 }
 
 /// A white icon the size of `size`, centred at `centre`, that answers clicks.
@@ -534,6 +746,29 @@ fn progress(app: &mut App, ui: &mut egui::Ui, cover: Rect, y: f32, now: &crate::
         pos2(cover.left() + times, y - 5.0),
         pos2(cover.right() - times, y + 5.0),
     );
+    let position = seek(app, ui, bar, now);
+    let painter = ui.painter();
+    let time_color = Color32::from_white_alpha(200);
+    painter.text(
+        pos2(bar.left() - 14.0, y),
+        egui::Align2::RIGHT_CENTER,
+        crate::util::format_duration_ms(position),
+        theme::semibold(16.0),
+        time_color,
+    );
+    painter.text(
+        pos2(bar.right() + 14.0, y),
+        egui::Align2::LEFT_CENTER,
+        crate::util::format_duration_ms(duration),
+        theme::semibold(16.0),
+        time_color,
+    );
+}
+
+/// The seek bar itself. Returns the position it shows, which is where the
+/// pointer holds it while it is dragged.
+fn seek(app: &mut App, ui: &egui::Ui, bar: Rect, now: &crate::app::NowPlaying) -> u32 {
+    let duration = now.duration_ms;
     let fraction = match app.seek_preview {
         Some(value) => value,
         None if duration > 0 => (now.position_ms as f32 / duration as f32).clamp(0.0, 1.0),
@@ -550,27 +785,11 @@ fn progress(app: &mut App, ui: &mut egui::Ui, cover: Rect, y: f32, now: &crate::
                 .push(Action::Seek((value * duration as f32) as u32));
         }
     }
-    let shown = app.seek_preview.unwrap_or(fraction);
-    let painter = ui.painter();
-    let time_color = Color32::from_white_alpha(200);
-    painter.text(
-        pos2(bar.left() - 14.0, y),
-        egui::Align2::RIGHT_CENTER,
-        crate::util::format_duration_ms((shown * duration as f32) as u32),
-        theme::semibold(16.0),
-        time_color,
-    );
-    painter.text(
-        pos2(bar.right() + 14.0, y),
-        egui::Align2::LEFT_CENTER,
-        crate::util::format_duration_ms(duration),
-        theme::semibold(16.0),
-        time_color,
-    );
     if now.playing {
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(250));
     }
+    (app.seek_preview.unwrap_or(fraction) * duration as f32) as u32
 }
 
 /// The volume beneath the progress: a speaker icon and a thin bar, narrower
@@ -581,6 +800,12 @@ fn volume(app: &mut App, ui: &mut egui::Ui, cover: Rect, y: f32, now: &crate::ap
     }
     let width = (cover.width() * 0.42).clamp(120.0, 260.0);
     let bar = Rect::from_center_size(pos2(cover.center().x + 12.0, y), vec2(width, 4.0));
+    volume_bar(app, ui, bar, now);
+}
+
+/// The volume's bar with the speaker that mutes it at its left.
+fn volume_bar(app: &mut App, ui: &egui::Ui, bar: Rect, now: &crate::app::NowPlaying) {
+    let y = bar.center().y;
     let shown = match app.volume_preview {
         Some(fraction) => fraction,
         None => f32::from(now.volume_percent) / 100.0,
