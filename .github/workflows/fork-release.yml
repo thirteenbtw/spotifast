@@ -162,8 +162,10 @@ jobs:
           path: dist/*.dmg
           if-no-files-found: error
 
+  # Windows does not wait for the Mac build: GitHub's Mac runners can be
+  # busy for so long that the job is cancelled before it starts.
   publish:
-    needs: [version, windows, macos]
+    needs: [version, windows]
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -173,39 +175,12 @@ jobs:
           ref: ${{ needs.version.outputs.sha }}
       - uses: actions/download-artifact@v4
         with:
+          name: windows
           path: dist
-          merge-multiple: true
-      # checksums.txt in sha256sum format, and checksums.txt.sig: the raw
-      # 64-byte Ed25519 signature over its exact bytes, which the updater
-      # checks against assets/fork-update-public-key.hex before downloading.
       - name: Sign checksums
         env:
           FORK_UPDATE_SIGNING_KEY: ${{ secrets.FORK_UPDATE_SIGNING_KEY }}
-        run: |
-          if [ -z "$FORK_UPDATE_SIGNING_KEY" ]; then
-            echo "::error::Add the FORK_UPDATE_SIGNING_KEY secret (the private key PEM) in Settings > Secrets and variables > Actions"
-            exit 1
-          fi
-          cd dist
-          sha256sum -- *.zip *.dmg > checksums.txt
-          cat checksums.txt
-          key="$RUNNER_TEMP/key.pem"
-          umask 077
-          printf '%s\n' "$FORK_UPDATE_SIGNING_KEY" > "$key"
-          openssl pkeyutl -sign -rawin -inkey "$key" -in checksums.txt -out checksums.txt.sig
-          # The key must be the one the app trusts.
-          derived=$(openssl pkey -in "$key" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
-          rm -f "$key"
-          expected=$(tr -d ' \r\n' < ../assets/fork-update-public-key.hex)
-          if [ "$derived" != "$expected" ]; then
-            echo "::error::FORK_UPDATE_SIGNING_KEY does not match assets/fork-update-public-key.hex"
-            exit 1
-          fi
-          test "$(stat -c %s checksums.txt.sig)" -eq 64
-          # Check the signature with the committed public key alone.
-          printf '302a300506032b6570032100%s' "$expected" | xxd -r -p > "$RUNNER_TEMP/public.der"
-          openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey "$RUNNER_TEMP/public.der" \
-            -in checksums.txt -sigfile checksums.txt.sig
+        run: cd dist && ../.github/scripts/sign-fork-release.sh ../assets/fork-update-public-key.hex
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -216,6 +191,7 @@ jobs:
             echo
             echo "Windows x64: download the zip, unpack it anywhere and run spotifast.exe."
             echo "Mac with an M-series chip: open the dmg and drag Spotifast to Applications."
+            echo "It is added here once GitHub has built it."
             echo "The app has no Apple signature. If macOS refuses to open it, choose"
             echo "Open Anyway in System Settings > Privacy & Security."
             echo "It updates itself from this fork's releases from then on."
@@ -226,3 +202,32 @@ jobs:
             --title "Spotifast fork $VERSION" \
             --notes-file notes.md \
             --latest
+
+  # Adds the Mac build to the release that is already out. If the Mac job was
+  # cancelled for want of a runner, "Re-run failed jobs" runs only it and this.
+  publish-macos:
+    needs: [version, publish, macos]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos
+          path: dist
+      # The new checksums must list the Windows build too.
+      - name: Fetch the published build
+        run: gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern '*.zip' --dir dist
+      - name: Sign checksums
+        env:
+          FORK_UPDATE_SIGNING_KEY: ${{ secrets.FORK_UPDATE_SIGNING_KEY }}
+        run: cd dist && ../.github/scripts/sign-fork-release.sh ../assets/fork-update-public-key.hex
+      - name: Add it to the release
+        run: |
+          gh release upload "v$VERSION" dist/*.dmg --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "v$VERSION" dist/checksums.txt dist/checksums.txt.sig \
+            --repo "$GITHUB_REPOSITORY" --clobber
