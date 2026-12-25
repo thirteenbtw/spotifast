@@ -146,6 +146,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         widgets::shelf(
             ui,
             &palette,
+            locale,
             "stats-artists",
             &gettext(locale, "Top artists"),
             |ui| {
@@ -177,6 +178,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         widgets::shelf(
             ui,
             &palette,
+            locale,
             "stats-albums",
             &gettext(locale, "Top albums"),
             |ui| {
