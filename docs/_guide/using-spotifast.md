@@ -962,8 +962,8 @@ scroll smoothly and highlight the playing line automatically. Scrolling by
 hand pauses following; choose **Follow** to resume. Since 0.11.0, a wide
 window shows the song's cover beside the lyrics, and a song without words,
 such as an instrumental, shows just its cover in the middle of the screen.
-Move the pointer over the cover for the playback controls, the volume and the
-view's buttons. The pill in the bottom-right corner, or **Q**, puts the queue
+Move the pointer over the cover for the playback controls, the lyrics switch
+and Close; the volume is under the progress bar. The pill in the bottom-right corner, or **Q**, puts the queue
 in the place of the lyrics.
 
 Press **V** in full screen lyrics, or click anywhere that isn't a line of

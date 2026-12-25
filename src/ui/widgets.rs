@@ -4174,10 +4174,67 @@ pub fn search_field(
     response
 }
 
+/// fastframe-ui's switch with a thumb that glides on [`crate::motion::glide`].
+/// Its own adds a step a frame, and on some Windows machines the thumb
+/// stopped after the first one.
+struct GlidingSwitch;
+
+/// A switch's track, as large as the look's own.
+const SWITCH_SIZE: egui::Vec2 = egui::Vec2::new(38.0, 22.0);
+
+impl fastframe_ui::ToggleStyle for GlidingSwitch {
+    fn layout(&self, _size: fastframe_ui::Size) -> fastframe_ui::ToggleLayout {
+        fastframe_ui::ToggleLayout::Indicator {
+            size: SWITCH_SIZE,
+            line_height: Some(SWITCH_SIZE.y),
+        }
+    }
+
+    fn role(&self) -> egui::Role {
+        egui::Role::Switch
+    }
+
+    fn paint(&self, ui: &Ui, toggle: &fastframe_ui::ToggleConfiguration<'_>) {
+        let theme = fastframe_ui::tokens(ui.ctx());
+        let target = if toggle.is_on { 1.0 } else { 0.0 };
+        let t = crate::motion::glide(ui.ctx(), toggle.id.with("glide"), target, 0.25);
+        let mix = |from: Color32, to: Color32, t: f32| from.lerp_to_gamma(to, t);
+        let strength = if toggle.state.enabled { 1.0 } else { 0.45 };
+        let mut off = theme.controls.switch;
+        if toggle.state.hovered && toggle.state.enabled {
+            off = mix(off, theme.foreground, 0.08);
+        }
+        let track = toggle.indicator;
+        let painter = toggle.painter();
+        painter.rect_filled(
+            track,
+            track.height() / 2.0,
+            mix(off, toggle.fill(&theme).background, t).gamma_multiply(strength),
+        );
+        // Off, the thumb is smaller; on, it fills the track's height.
+        let full = track.height() - 4.0;
+        let radius = full * (0.4 + 0.1 * t);
+        let left = track.left() + 2.0 + full / 2.0;
+        let right = track.right() - 2.0 - full / 2.0;
+        let centre = pos2(egui::lerp(left..=right, t), track.center().y);
+        painter.circle_filled(
+            centre + vec2(0.0, 1.0),
+            radius,
+            Color32::from_black_alpha((50.0 * strength) as u8),
+        );
+        painter.circle_filled(
+            centre,
+            radius,
+            theme.controls.switch_thumb.gamma_multiply(strength),
+        );
+        toggle.paint_label(ui, theme.foreground);
+        toggle.paint_focus_ring(&theme, track, track.height() / 2.0);
+    }
+}
+
 /// A toggle drawn as a switch: fastframe-ui's, in the look's switch style.
 pub fn switch(ui: &mut Ui, _palette: &Palette, label: &str, on: &mut bool) -> egui::Response {
-    let response =
-        ui.add(fastframe_ui::Toggle::without_label(on).style(&fastframe_ui::toggle_styles::Switch));
+    let response = ui.add(fastframe_ui::Toggle::without_label(on).style(&GlidingSwitch));
     let checked = *on;
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::Switch, ui.is_enabled(), checked, label)
