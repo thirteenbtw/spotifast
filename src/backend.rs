@@ -5652,7 +5652,12 @@ impl Worker {
         }
         // Splitting moves playlists to shared access; without it, one request
         // to the personal app asks for everything.
-        let split = self.api.personal_ready() && self.api.has_shared();
+        // The playback session finds playlists the Web API leaves out, so
+        // they are asked for on their own whenever it is there.
+        let session = self.engine.as_deref().is_some_and(|engine| {
+            same_account(&engine.session().username(), self.api.account().as_ref())
+        });
+        let split = session || (self.api.personal_ready() && self.api.has_shared());
         self.emit(Event::Api(Box::new(ApiResponse::SearchStarted {
             query: query.clone(),
             serial,
@@ -6180,6 +6185,70 @@ where
     }
 }
 
+/// Searches playlists over the playback session. `None` when the request is
+/// for something else, or the session could not answer it.
+async fn search_over_session(
+    api: &ApiGateway,
+    engine: Option<&Engine>,
+    request: &ApiRequest,
+) -> Option<ApiResponse> {
+    let (query, offset) = match request {
+        ApiRequest::SearchPlaylists { query, .. } => (query, 0),
+        ApiRequest::SearchMore {
+            query,
+            kind,
+            offset,
+            ..
+        } if kind == "playlist" => (query, *offset),
+        _ => return None,
+    };
+    let engine = engine?;
+    let web = api.prerelease_http_client()?;
+    let read = crate::playlist_search::page(engine.session(), &web, query, offset);
+    let page = match tokio::time::timeout(PLAYLIST_SEARCH_TIMEOUT, read).await {
+        Ok(Ok(page)) => page,
+        Ok(Err(error)) => {
+            log::warn!("session playlist search failed; asking the Web API: {error}");
+            return None;
+        }
+        Err(_) => {
+            log::warn!("session playlist search timed out; asking the Web API");
+            return None;
+        }
+    };
+    log::info!(
+        "playlist search over the session: {} playlists, {} by Spotify",
+        page.items.len(),
+        page.items
+            .iter()
+            .filter(|playlist| playlist.owner.id.as_deref() == Some("spotify"))
+            .count()
+    );
+    Some(match request {
+        ApiRequest::SearchMore {
+            query,
+            kind,
+            offset,
+            serial,
+        } => ApiResponse::SearchMore {
+            query: query.clone(),
+            kind: kind.clone(),
+            offset: *offset,
+            serial: *serial,
+            result: Ok(crate::api::models::SearchResults {
+                playlists: Some(page),
+                ..Default::default()
+            }),
+        },
+        ApiRequest::SearchPlaylists { query, serial } => ApiResponse::SearchPlaylists {
+            query: query.clone(),
+            serial: *serial,
+            result: Ok(page),
+        },
+        _ => return None,
+    })
+}
+
 /// Tries the session Home route before the shared fallback and routes other API work.
 async fn handle(
     api: &ApiGateway,
@@ -6360,6 +6429,11 @@ async fn handle(
             }
             Err(_) => log::debug!("session duplicate check timed out; asking the Web API"),
         }
+    }
+    // Only the session's search has the mixes Spotify makes for the account.
+    // The Web API still answers a search the session cannot.
+    if let Some(response) = search_over_session(api, session_engine, &request).await {
+        return (response, Vec::new());
     }
     // A session that let a bulk page time out lately is not asked for bulk
     // pages on either session route; the Web API answers them.
@@ -7114,6 +7188,9 @@ fn same_account(username: &str, account: Option<&AccountId>) -> bool {
 /// what the Web API's own requests get. A stalled line otherwise waits on
 /// the operating system, which is far longer than a page should spin.
 const SESSION_READ_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Someone is watching the search, so the Web API takes over early.
+const PLAYLIST_SEARCH_TIMEOUT: Duration = Duration::from_secs(6);
 
 /// Whether the playlist library is read from the playback session's
 /// rootlist: when the shared app, which lists it with every field, cannot

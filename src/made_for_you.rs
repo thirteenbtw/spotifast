@@ -25,6 +25,10 @@ const TOP_MIXES: &str = "spotify:section:0JQ5DAnM3wGh0gz1MXnu89";
 const QUERY_HASH: &str = "eb3fba2d388cf4fc4d696b1757a58584e9538a3b515ea742e9cc9465807340be";
 // Spotify DJ is a special context that librespot cannot play as a playlist.
 pub(crate) const UNSUPPORTED_DJ_URI: &str = "spotify:playlist:37i9dQZF1EYkqdzj48dyYq";
+/// Spotify's one address for every account's own daylist. Neither Home
+/// section carries it, so its header is read by ID.
+const DAYLIST_ID: &str = "37i9dQZF1EP6YuccBxUcC1";
+const DAYLIST_TIMEOUT: Duration = Duration::from_secs(10);
 const CACHE_AGE: Duration = Duration::from_secs(600);
 const LOAD_TIMEOUT: Duration = Duration::from_secs(60);
 const PAGE_SIZE: usize = 20;
@@ -180,9 +184,10 @@ impl MadeForYou {
             timezone: timezone.iana_name().unwrap_or("UTC"),
             context_token: &context_token,
         };
-        let (made_for_you, top_mixes) = tokio::join!(
+        let (made_for_you, top_mixes, daylist) = tokio::join!(
             read_section(&request, MADE_FOR_YOU),
-            read_section(&request, TOP_MIXES)
+            read_section(&request, TOP_MIXES),
+            read_daylist(session)
         );
         if let Some(wait) = longest_wait([&made_for_you, &top_mixes]) {
             state.cooldown = Some((Instant::now(), wait));
@@ -192,13 +197,44 @@ impl MadeForYou {
             );
         }
         let shelves = Shelves {
-            made_for_you: made_for_you.map_err(SectionError::into_api)?,
+            made_for_you: with_daylist(made_for_you.map_err(SectionError::into_api)?, daylist),
             top_mixes: top_mixes.map_err(SectionError::into_api),
         };
         state.cached = Some((Instant::now(), shelves.clone()));
         log::debug!("Spotify route operation=MadeForYou source=session");
         Ok(shelves)
     }
+}
+
+/// The account's daylist, or nothing when Spotify does not answer with one:
+/// the rest of the shelf must not wait for it or fail with it.
+async fn read_daylist(session: &Session) -> Option<Playlist> {
+    let read = crate::session_reads::playlist(session, DAYLIST_ID);
+    match tokio::time::timeout(DAYLIST_TIMEOUT, read).await {
+        Ok(Ok(playlist)) if !playlist.name.is_empty() => Some(playlist),
+        Ok(Ok(_)) => {
+            log::warn!("daylist answered without a name; leaving it out of Home");
+            None
+        }
+        Ok(Err(_)) => {
+            log::warn!("daylist could not be read; leaving it out of Home");
+            None
+        }
+        Err(_) => {
+            log::warn!("daylist took too long; leaving it out of Home");
+            None
+        }
+    }
+}
+
+/// Puts the daylist first, unless Spotify's own shelf already has it.
+fn with_daylist(mut shelf: Vec<Playlist>, daylist: Option<Playlist>) -> Vec<Playlist> {
+    if let Some(daylist) = daylist
+        && !shelf.iter().any(|playlist| playlist.id == daylist.id)
+    {
+        shelf.insert(0, daylist);
+    }
+    shelf
 }
 
 /// The longest wait Spotify asked of either section. Both come from one
@@ -359,59 +395,7 @@ fn parse_page(body: serde_json::Value) -> Result<ShelfPage, ApiError> {
             let Some(data) = item.pointer("/content/data") else {
                 continue;
             };
-            if data.get("__typename").and_then(|value| value.as_str()) != Some("Playlist") {
-                continue;
-            }
-            let Some(uri) = data.get("uri").and_then(|value| value.as_str()) else {
-                continue;
-            };
-            if uri == UNSUPPORTED_DJ_URI {
-                continue;
-            }
-            let Some(id) = uri
-                .strip_prefix("spotify:playlist:")
-                .filter(|id| id.len() == 22 && id.bytes().all(|byte| byte.is_ascii_alphanumeric()))
-            else {
-                continue;
-            };
-            let Some(name) = data.get("name").and_then(|value| value.as_str()) else {
-                continue;
-            };
-            let images = data
-                .pointer("/images/items")
-                .and_then(|items| items.as_array())
-                .into_iter()
-                .flatten()
-                .filter_map(|image| image.get("sources").and_then(|sources| sources.as_array()))
-                .flatten()
-                .filter_map(|source| serde_json::from_value::<Image>(source.clone()).ok())
-                .filter(|image| image.url.starts_with("https://"))
-                .collect();
-            let owner = data.pointer("/ownerV2/data");
-            let owner_uri = owner
-                .and_then(|owner| owner.get("uri"))
-                .and_then(|uri| uri.as_str());
-            playlists.push(Playlist {
-                id: id.into(),
-                uri: uri.into(),
-                name: name.into(),
-                description: data
-                    .get("description")
-                    .and_then(|value| value.as_str())
-                    .map(str::to_owned),
-                images,
-                owner: Owner {
-                    id: owner_uri
-                        .and_then(|uri| uri.strip_prefix("spotify:user:"))
-                        .map(str::to_owned),
-                    uri: owner_uri.map(str::to_owned),
-                    display_name: owner
-                        .and_then(|owner| owner.get("name"))
-                        .and_then(|name| name.as_str())
-                        .map(str::to_owned),
-                },
-                ..Default::default()
-            });
+            playlists.extend(playlist_card(data));
         }
     }
     Ok(ShelfPage {
@@ -421,10 +405,82 @@ fn parse_page(body: serde_json::Value) -> Result<ShelfPage, ApiError> {
     })
 }
 
+/// The playlist on one Pathfinder card, on Home or in search. `None` for any
+/// other kind of card, for Spotify DJ, and for a card without an ID or name.
+pub(crate) fn playlist_card(data: &serde_json::Value) -> Option<Playlist> {
+    if data.get("__typename").and_then(|value| value.as_str()) != Some("Playlist") {
+        return None;
+    }
+    let uri = data.get("uri").and_then(|value| value.as_str())?;
+    if uri == UNSUPPORTED_DJ_URI {
+        return None;
+    }
+    let id = uri
+        .strip_prefix("spotify:playlist:")
+        .filter(|id| id.len() == 22 && id.bytes().all(|byte| byte.is_ascii_alphanumeric()))?;
+    let name = data.get("name").and_then(|value| value.as_str())?;
+    let images = data
+        .pointer("/images/items")
+        .and_then(|items| items.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|image| image.get("sources").and_then(|sources| sources.as_array()))
+        .flatten()
+        .filter_map(|source| serde_json::from_value::<Image>(source.clone()).ok())
+        .filter(|image| image.url.starts_with("https://"))
+        .collect();
+    let owner = data.pointer("/ownerV2/data");
+    let owner_uri = owner
+        .and_then(|owner| owner.get("uri"))
+        .and_then(|uri| uri.as_str());
+    Some(Playlist {
+        id: id.into(),
+        uri: uri.into(),
+        name: name.into(),
+        description: data
+            .get("description")
+            .and_then(|value| value.as_str())
+            .map(str::to_owned),
+        images,
+        owner: Owner {
+            id: owner_uri
+                .and_then(|uri| uri.strip_prefix("spotify:user:"))
+                .map(str::to_owned),
+            uri: owner_uri.map(str::to_owned),
+            display_name: owner
+                .and_then(|owner| owner.get("name"))
+                .and_then(|name| name.as_str())
+                .map(str::to_owned),
+        },
+        ..Default::default()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// The daylist leads the shelf once, however Spotify sends it.
+    #[test]
+    fn the_daylist_is_added_once_and_only_when_read() {
+        let playlist = |id: &str| Playlist {
+            id: id.into(),
+            ..Default::default()
+        };
+        let ids = |shelf: Vec<Playlist>| shelf.into_iter().map(|p| p.id).collect::<Vec<_>>();
+        let mix = || vec![playlist("mix")];
+        assert_eq!(ids(with_daylist(mix(), None)), ["mix"]);
+        assert_eq!(
+            ids(with_daylist(mix(), Some(playlist(DAYLIST_ID)))),
+            [DAYLIST_ID, "mix"]
+        );
+        let has = vec![playlist("mix"), playlist(DAYLIST_ID)];
+        assert_eq!(
+            ids(with_daylist(has, Some(playlist(DAYLIST_ID)))),
+            ["mix", DAYLIST_ID]
+        );
+    }
 
     /// Wraps card data in the minimal Home response used by parser tests.
     fn shelf(items: serde_json::Value) -> serde_json::Value {
