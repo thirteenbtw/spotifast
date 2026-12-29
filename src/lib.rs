@@ -47,6 +47,7 @@ pub mod opener;
 pub mod paths;
 pub mod player;
 pub mod playlist_cover;
+pub mod playlist_search;
 pub mod power;
 pub mod prerelease;
 pub mod resample;

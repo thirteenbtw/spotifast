@@ -73,6 +73,11 @@ Spotifast uses separate credentials for Web API access and local playback:
    private response can change without notice. Radio pages come only from
    this session: the Web API has no stations. Opening one resolves the
    station and reads its songs' details in one batched request.
+   The account's daylist is in neither section, so its header is read by ID
+   and shown first; if that fails, the shelf appears without it. Playlist
+   search asks Pathfinder too, because the Web API leaves out the mixes
+   Spotify makes for the account; if the session cannot answer, the Web API is
+   searched instead.
    Play counts on album pages and an artist's popular songs come from the
    same Pathfinder queries Spotify's own album and artist pages make, with the
    session's token and an already verified Web API grant. Albums are read once
